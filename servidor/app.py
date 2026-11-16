@@ -50,9 +50,9 @@ CABECERAS = {
     "X-Frame-Options": "DENY",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Content-Security-Policy": (
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' "
+        "default-src 'self'; script-src 'self' 'unsafe-inline' https://stats.d4digitalstudio.it; style-src 'self' 'unsafe-inline' "
         "https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; "
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        "connect-src 'self' https://stats.d4digitalstudio.it; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     ),
 }
 
