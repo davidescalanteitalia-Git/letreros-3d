@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import trimesh
+from shapely.geometry import Point
 
 from . import __version__
 from .diseno import DENSIDAD_PETG, ESTRUCTURAS, Diseno, validar
@@ -71,6 +72,49 @@ class Proyecto:
             from .camas import distribuir
             self._camas = distribuir(self.piezas, self.diseno.cama)
         return self._camas
+
+    def fabricacion(self) -> dict[str, dict]:
+        """Comprueba la colocación real y señala medidas críticas para el laminado."""
+        d = self.diseno
+        colocaciones = {id(col.pieza): col for cama in self.camas() for col in cama.colocaciones}
+        informe = {}
+        for r in self.letras:
+            sin_salida = None
+            if (d.estructura in ("frontal", "caja", "lateral", "doble", "caja_luz")
+                    and d.cable > 0 and not r.puntos_cable and getattr(r.letra, "salida", "") != "no"):
+                sin_salida = next((p for p in r.piezas if p.rol == "cuerpo"), None)
+            for p in r.piezas:
+                col = colocaciones[id(p)]
+                zmin, zmax = map(float, p.malla.bounds[:, 2])
+                medidas = (col.ancho, col.alto, zmax - zmin)
+                cabe = (col.x + col.ancho <= d.cama[0] + 1e-6
+                        and col.y + col.alto <= d.cama[1] + 1e-6
+                        and zmin >= -1e-6 and zmax <= d.cama[2] + 1e-6)
+                avisos = []
+                if not cabe:
+                    cama = " × ".join(f"{v:g}" for v in d.cama)
+                    avisos.append(f"La colocación excede la cama útil de {cama} mm. Reduce el tamaño o revisa la división.")
+                trazos = (pol.buffer(-d.ancho_linea / 2) for pol in p.huella.geoms)
+                if any(trazo.is_empty or trazo.geom_type != "Polygon" for trazo in trazos):
+                    avisos.append(f"Hay un trazo más estrecho que una línea de {d.ancho_linea:g} mm. "
+                                  "Prueba con más altura, una fuente más gruesa o un ancho de línea compatible.")
+                if p.rol == "cuerpo" and r.hueca and d.pared < 2 * d.ancho_linea:
+                    avisos.append(f"La pared de {d.pared:g} mm da menos de dos líneas de {d.ancho_linea:g} mm. "
+                                  "Aumenta la pared o revisa los perímetros en el laminador.")
+                if p is sin_salida:
+                    avisos.append(f"No se generó el paso de cable de Ø{d.cable:g} mm. "
+                                  "Prueba con un agujero menor o aumenta el ancho del trazo.")
+                if d.estructura == "neon" and p.rol in ("base", "placa") and d.cable > d.neon_ancho:
+                    puntos = r.puntos_cable if p.rol == "base" else (
+                        punto for unidad in self.unidades for punto in unidad.puntos_cable
+                    )
+                    if any(p.huella.covers(Point(*punto)) for punto in puntos):
+                        avisos.append(f"El canal limita el paso de cable a Ø{d.neon_ancho:g} mm "
+                                      f"(solicitado Ø{d.cable:g} mm). Revisa el cable o aumenta el ancho del neón.")
+                informe[p.archivo] = {
+                    "cabe": cabe, "medidas_cama_mm": [round(v, 3) for v in medidas], "avisos": avisos,
+                }
+        return informe
 
     def costes(self) -> dict:
         d = self.diseno
@@ -194,6 +238,7 @@ def exportar(proyecto: Proyecto, carpeta: str | Path, comprimir: bool = False) -
             raise ErrorEntrada(f"La carpeta {carpeta} ya contiene otros archivos; elige una carpeta nueva o vacía.")
     carpeta.mkdir(parents=True, exist_ok=True)
     d = proyecto.diseno
+    fabricacion = proyecto.fabricacion()
     for p in proyecto.piezas:
         (carpeta / p.archivo).write_bytes(trimesh.exchange.stl.export_stl(p.malla))
 
@@ -226,7 +271,8 @@ def exportar(proyecto: Proyecto, carpeta: str | Path, comprimir: bool = False) -
             {"archivo": p.archivo, "caracter": p.letra.caracter, "rol": p.rol,
              "medidas_mm": _medidas(p.malla), "volumen_cm3": round(p.volumen_cm3, 2),
              "peso_g": round(p.peso_g, 1), "triangulos": int(len(p.malla.faces)),
-             "parte": p.parte, "material": p.material, "impresion": instrucciones(d.estructura, p.rol)}
+             "parte": p.parte, "material": p.material, "impresion": instrucciones(d.estructura, p.rol),
+             "fabricacion": fabricacion[p.archivo]}
             for p in proyecto.piezas
         ],
         "camas": [
@@ -250,9 +296,10 @@ def exportar(proyecto: Proyecto, carpeta: str | Path, comprimir: bool = False) -
     if comprimir:
         zip_path = carpeta.with_suffix(".zip")
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
-            for f in sorted(carpeta.rglob("*")):
-                if f.is_file():
-                    z.write(f, f"{carpeta.name}/{f.relative_to(carpeta).as_posix()}")
+            archivos = (ARCHIVOS_FIJOS - {"camas"}) | {p.archivo for p in proyecto.piezas}
+            archivos.update(c["archivo"] for c in ficha["camas"])
+            for archivo in sorted(archivos):
+                z.write(carpeta / archivo, f"{carpeta.name}/{archivo}")
         return zip_path
     return carpeta
 

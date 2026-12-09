@@ -81,6 +81,7 @@ class Diseno:
     fuente: str = FUENTE_POR_DEFECTO
     tolerancia: float = 0.05       # desviación máx. de las curvas
     cama: tuple[float, float, float] = field(default=CAMA_A2L_MM)
+    ancho_linea: float = 0.42      # ancho de extrusión usado para los avisos de fabricación
 
     @property
     def ancho_tira(self) -> float:
@@ -96,6 +97,7 @@ class Diseno:
 
 
 _RANGOS = {
+    "ancho_linea": (0.2, 1.2),
     "altura": (20, 1000),
     "profundidad": (5, 250),
     "pared": (0.8, 6),
@@ -125,6 +127,7 @@ _RANGOS = {
 }
 
 _NOMBRES = {
+    "ancho_linea": "Ancho de línea",
     "altura": "Altura de mayúscula", "profundidad": "Profundidad", "pared": "Pared",
     "frente": "Frente", "fondo": "Fondo", "holgura": "Holgura", "encaje": "Encaje",
     "pared_encaje": "Pared del faldón", "espaciado": "Espaciado", "comp_xy": "Compensación XY",
