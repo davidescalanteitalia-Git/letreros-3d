@@ -118,3 +118,16 @@ Aquí `--altura` es la del contorno de esa letra (convención M1, se conserva po
 
 ## Diseño técnico
 `texto.py` maqueta con la altura de mayúscula → `estructuras.py` construye cada pieza con sólidos de **manifold3d** (uniones y restas que siempre dan mallas cerradas) a partir de offsets de **shapely** → `proyecto.py` valida, exporta STL binario reproducible, ficha y LEEME. `diseno.py` concentra parámetros, rangos y validación cruzada.
+
+## Molde de empanadas
+
+Desde `motor/`, con las dependencias del motor instaladas:
+
+```powershell
+python -m letreros_motor.empanadas --diametro 130 --sello CARNE --sello POLLO --sello QUESO -o salida/molde-130.zip
+```
+
+El diámetro corresponde al disco de masa abierto y puede estar entre 100 y 160 mm.
+El ZIP contiene STL y 3MF separados de la base, la tapa y cada sello, un sello liso y una guía de montaje.
+La bisagra requiere un pasador liso de 4 mm con retención externa.
+El molde usa masa precortada y prensa el borde. El prototipo impreso sirve para pruebas mecánicas.
