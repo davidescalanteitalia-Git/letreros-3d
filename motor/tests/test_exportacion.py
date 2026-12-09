@@ -9,6 +9,10 @@ import trimesh
 
 from letreros_motor import Diseno, exportar, generar_letrero
 from letreros_motor.camas import contornos_dxf, leer_3mf, modelo_3mf
+from letreros_motor.estructuras import Pieza, ResultadoLetra
+from letreros_motor.proyecto import Proyecto
+from letreros_motor.texto import Letra
+from shapely.geometry import MultiPolygon, box
 
 
 def test_reexportar_incluye_solo_las_camas_de_la_ficha(tmp_path):
@@ -56,3 +60,17 @@ def test_stl_exportado_conserva_solidos_y_medidas(tmp_path, texto, estructura, a
         assert malla.is_volume, pieza.archivo
         assert malla.volume == pytest.approx(pieza.malla.volume, rel=1e-5)
         np.testing.assert_allclose(malla.extents, pieza.malla.extents, atol=1e-4)
+
+
+def test_fabricacion_mide_trazo_y_detecta_pieza_fuera_de_cama():
+    forma = MultiPolygon([box(0, 0, 55, 0.3)])
+    letra = Letra(1, "I", forma, 0)
+    malla = trimesh.creation.box(extents=[55, 0.3, 5])
+    malla.apply_translation([27.5, 0.15, 2.5])
+    pieza = Pieza(letra, "cuerpo", malla, forma)
+    proyecto = Proyecto(Diseno("I", cama=(50, 50, 325), ancho_linea=0.48),
+                        [ResultadoLetra(letra, [pieza])])
+    resultado = proyecto.fabricacion()[pieza.archivo]
+    assert not resultado["cabe"]
+    assert any("excede la cama útil" in aviso for aviso in resultado["avisos"])
+    assert any("más estrecho que una línea de 0.48 mm" in aviso for aviso in resultado["avisos"])

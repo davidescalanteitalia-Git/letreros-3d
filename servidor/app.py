@@ -151,12 +151,15 @@ def _cama_de(proyecto: lm.Proyecto) -> dict:
 
 def _informe(proyecto: lm.Proyecto) -> dict:
     camas = _cama_de(proyecto)
+    fabricacion = proyecto.fabricacion()
     return {
         "resumen": proyecto.resumen(),
         "avisos": proyecto.avisos,
+        "ancho_linea_mm": proyecto.diseno.ancho_linea,
         "piezas": [
             {"archivo": p.archivo, "rol": p.rol, "caracter": p.letra.caracter, "cama": camas[id(p)][0].numero,
-             "medidas_mm": [round(float(v), 1) for v in p.malla.extents], "peso_g": round(p.peso_g, 1)}
+             "medidas_mm": [round(float(v), 1) for v in p.malla.extents], "peso_g": round(p.peso_g, 1),
+             "fabricacion": fabricacion[p.archivo]}
             for p in proyecto.piezas
         ],
         "camas": [{"numero": c.numero, "material": c.material, "piezas": len(c.colocaciones),
@@ -245,8 +248,7 @@ def opciones():
 @app.post("/api/comprobar")
 async def comprobar(request: Request):
     datos = await _leer_proyecto(request)
-    proyecto = await _trabajo(lambda: lm.generar_letrero(diseno_desde_web(datos)))
-    return _informe(proyecto)
+    return await _trabajo(lambda: _informe(lm.generar_letrero(diseno_desde_web(datos))))
 
 
 @app.post("/api/modelo")

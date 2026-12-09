@@ -21,6 +21,19 @@ Aplicación propia para diseño y futura fabricación de letreros corpóreos imp
 
 El motor también se usa sin web desde PowerShell: ver `motor/README.md`.
 
+### Comprobación y calibración para fabricar
+
+En **Fabricar STL → Comprobar diseño**, la tabla usa las medidas de cada pieza ya orientada en su cama.
+Introduce el ancho de línea exterior de tu perfil de laminado. El valor inicial es 0,42 mm para
+el perfil estándar de 0,20 mm de la A2L con boquilla de 0,4 mm. Los avisos de trazos estrechos son
+geométricos. Confirma los perímetros y los detalles en la vista laminada. El ZIP conserva los avisos
+y las medidas de la tabla en `ficha.json`.
+
+Imprime la probeta con tu PETG y deja enfriar todas las piezas antes de probarlas. Los frentes de
+uno, dos, tres y cuatro puntos corresponden a 0,15, 0,25, 0,35 y 0,45 mm. Selecciona el que entre firme
+sin forzar en **Frente de la probeta** y pulsa **Aplicar y guardar holgura**. El navegador recuerda
+el valor para nuevos diseños. Los proyectos JSON guardan su propia holgura.
+
 ## Usar en local
 ```powershell
 cd motor; python -m venv .venv; .venv\Scripts\activate; cd ..

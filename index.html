@@ -98,8 +98,11 @@
 </div><p class="muted visor-ayuda">Arrastra para girar · rueda para acercar · botón derecho para desplazar. Geometría real del motor, no un dibujo.</p></div>
 <div id="fab-estado" class="message" role="status" aria-live="polite">Pulsa «Comprobar diseño» para ver medidas reales, peso, metros de LED y avisos.</div>
 <div id="fab-avisos"></div>
-<div class="tabla-envoltura"><table id="fab-piezas" hidden><thead><tr><th>Archivo</th><th>Pieza</th><th>Cama</th><th>Medidas (mm)</th><th>Peso PETG</th></tr></thead><tbody></tbody></table></div>
-<div class="message"><b>Antes de imprimir:</b> calibra la holgura con la probeta (imprime cuerpo + 4 frentes y elige el que encaja firme). Abre los STL en Bambu Studio; cada pieza ya viene orientada. El ZIP incluye <code>LEEME.txt</code> con cómo imprimir y el mapa de montaje.</div>
+<div><label for="ancho_linea">Ancho de línea del laminador (mm)</label><input id="ancho_linea" type="number" min="0.2" max="1.2" step=".01" value=".42"></div>
+<div class="tabla-envoltura"><table id="fab-piezas" hidden><thead><tr><th>Archivo</th><th>Pieza</th><th>Cama</th><th>Medidas orientadas (mm)</th><th>Peso PETG</th><th>Comprobación</th></tr></thead><tbody></tbody></table></div>
+<div class="message"><b>Antes de imprimir:</b> imprime el cuerpo y los cuatro frentes de la probeta en PETG con tu perfil de la A2L. Prueba los encajes en frío y selecciona el que entre firme sin forzar.
+<div class="controls"><div><label for="holgura-probada">Frente de la probeta</label><select id="holgura-probada"><option value="">Selecciona el que probaste</option><option value="0.15">1 punto · 0,15 mm</option><option value="0.25">2 puntos · 0,25 mm</option><option value="0.35">3 puntos · 0,35 mm</option><option value="0.45">4 puntos · 0,45 mm</option></select></div><button id="aplicar-holgura" class="secondary" type="button" disabled>Aplicar y guardar holgura</button></div>
+<span id="estado-holgura" role="status"></span> Abre los 3MF del ZIP en Bambu Studio y revisa la vista laminada antes de imprimir.</div>
 </section></main>
 <footer>Letreros 3D Studio · herramienta de producción de D4 Digital Studio · <span id="version-motor"></span></footer>
 <script>
@@ -118,13 +121,41 @@ el('faceText').setAttribute('stroke',d.style==='neon'?'#fd82bd':'none');el('face
 for(const id of ['height','depth','wall'])el('v-'+id).textContent=d[id]+' mm';
 el('chips').replaceChildren();for(const s of [d.font,d.layout,d.style,d.material,'Holgura: '+d.clearance+' mm']){const node=document.createElement('span');node.className='chip';node.textContent=s;el('chips').append(node)}const labels={front:'Luz frontal',halo:'Retroiluminación posterior',neon:'Neón flexible',dual:'Doble iluminación',frontsolid:'Frente opaco',box:'Letra caja hueca',solid:'Maciza'};aptitud();el('modesummary').textContent='Diseño seleccionado: '+labels[d.style]+'. Montaje: '+(d.layout==='connected'?'unido':d.layout==='base'?'base compartida':'letras independientes')+'. Vista ilustrativa: la geometría real, el peso y los metros de LED se calculan en Fabricar STL.';
 }
-ids.forEach(id=>el(id).addEventListener('input',draw));el('drenaje').addEventListener('change',draw);el('dividir').addEventListener('change',draw);
+ids.push('ancho_linea');
+const claveHolgura='letreros-holgura-a2l-petg';
+const probetas=['0.15','0.25','0.35','0.45'];
+let holguraGuardada='';
+try{
+  const valor=localStorage.getItem(claveHolgura);
+  if(probetas.includes(valor))holguraGuardada=valor;
+}catch{}
+if(holguraGuardada)el('clearance').value=holguraGuardada;
+el('holgura-probada').onchange=()=>{
+  el('aplicar-holgura').disabled=!probetas.includes(el('holgura-probada').value);
+};
+el('aplicar-holgura').onclick=()=>{
+  const valor=el('holgura-probada').value;
+  if(!probetas.includes(valor))return;
+  el('clearance').value=valor;
+  let mensaje='Holgura aplicada a este diseño.';
+  try{
+    localStorage.setItem(claveHolgura,valor);
+    holguraGuardada=valor;
+    mensaje='Holgura aplicada y guardada para nuevos diseños en este navegador.';
+  }catch{}
+  el('estado-holgura').textContent=mensaje;
+  el('clearance').dispatchEvent(new Event('input'));
+};
+ids.forEach(id=>el(id).addEventListener('input',()=>{
+  el('fab-piezas').hidden=true;
+  draw();
+}));el('drenaje').addEventListener('change',draw);el('dividir').addEventListener('change',draw);
 function dl(name,content,type){const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),500)}
 el('save').onclick=()=>dl(clean(el('project').value)+'.json',JSON.stringify(data(),null,2),'application/json');
 el('load').onclick=()=>el('upload').click();
 el('upload').onchange=async e=>{const f=e.target.files[0];if(!f)return;if(f.size>20000){alert('Archivo demasiado grande');return}try{const d=JSON.parse(await f.text());if(d.schema_version!==1)throw Error('Versión incompatible');for(const id of ids)if(typeof d[id]==='string')el(id).value=d[id].slice(0,200);if(typeof d.drenaje==='boolean')el('drenaje').checked=d.drenaje;if(typeof d.dividir==='boolean')el('dividir').checked=d.dividir;draw()}catch(err){alert('No se pudo abrir el proyecto: '+err.message)}e.target.value=''};
 el('svg').onclick=()=>{const text=el('letters').value;const safe=text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');const svg='<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="250" viewBox="0 0 1000 250"><rect width="1000" height="250" fill="#ffffff"/><text x="500" y="142" text-anchor="middle" font-family="Arial,sans-serif" font-weight="bold" font-size="68" fill="'+el('face').value+'">'+safe+'</text></svg>';dl(clean(el('project').value)+'-boceto.svg',svg,'image/svg+xml')};
-el('reset').onclick=()=>{for(const id of ids){const def={project:'Lucy Hairstyle',letters:'LUCY HAIRSTYLE',font:'Montserrat',layout:'individual',height:'120',depth:'40',wall:'1.6',clearance:'.25',style:'front',material:'PETG',ledtype:'none',back:'snap',face:'#f8fbff',side:'#3d789f',bedx:'320',bedy:'310',frente:'2',fondo:'2',encaje:'4',pared_encaje:'1.2',tira_led:'8',w_por_metro:'0',cable:'6',espaciado:'0',separacion:'20',tornillo:'3.2',comp_xy:'0',barra:'0',puente:'0',placa_forma:'rect',placa_margen:'15',placa_grosor:'4',placa_agujero:'5',precio_kg:'25',precio_led_m:'0',alineacion:'centro',interlineado:'1.4',fijacion:'ninguna',tension:'12',paso_led:'0',neon_ancho:'6',neon_alto:'12',neon_borde:'6',mascara:'1.2',repisa:'3',letras_por_pieza:'0',salida_cable:'cada_pieza'};el(id).value=def[id]}el('drenaje').checked=false;el('dividir').checked=true;draw()};draw();
+el('reset').onclick=()=>{for(const id of ids){const def={project:'Lucy Hairstyle',letters:'LUCY HAIRSTYLE',font:'Montserrat',layout:'individual',height:'120',depth:'40',wall:'1.6',clearance:'.25',style:'front',material:'PETG',ledtype:'none',back:'snap',face:'#f8fbff',side:'#3d789f',bedx:'320',bedy:'310',frente:'2',fondo:'2',encaje:'4',pared_encaje:'1.2',tira_led:'8',w_por_metro:'0',cable:'6',espaciado:'0',separacion:'20',tornillo:'3.2',comp_xy:'0',barra:'0',puente:'0',placa_forma:'rect',placa_margen:'15',placa_grosor:'4',placa_agujero:'5',precio_kg:'25',precio_led_m:'0',alineacion:'centro',interlineado:'1.4',fijacion:'ninguna',tension:'12',paso_led:'0',neon_ancho:'6',neon_alto:'12',neon_borde:'6',mascara:'1.2',repisa:'3',letras_por_pieza:'0',salida_cable:'cada_pieza'};el(id).value=id==='clearance'&&holguraGuardada?holguraGuardada:(def[id]??el(id).defaultValue)}el('drenaje').checked=false;el('dividir').checked=true;draw()};draw();
 
 /* ---------- Fabricar STL: conexión con el motor ---------- */
 window.fabricar={data,cabeceras,llamar:(...a)=>llamar(...a),estado:(...a)=>estado(...a),mostrarAvisos:(...a)=>mostrarAvisos(...a),mostrarPiezas:(...a)=>mostrarPiezas(...a),aptitud:()=>aptitud()};
@@ -135,7 +166,17 @@ function cabeceras(){const h={'Content-Type':'application/json'};const c=el('cla
 function aptitud(){const d=data();const motivos=[];if(!FABRICABLES[d.style])motivos.push('La estructura elegida aún no se fabrica: usa frontal, halo, caja o maciza.');if(d.layout==='base'&&d.style==='halo')motivos.push('La placa común no se combina con halo: elige otra estructura o letras sueltas.');if(!d.letters.trim())motivos.push('Escribe el texto del letrero.');if(!servidor)motivos.push('Motor no disponible: abre la web publicada o arranca el servidor local.');const caja=el('fab-aptitud');caja.className='message'+(motivos.length?' aviso':' ok');{const f=el('fab-estructura');if(f)f.textContent=FICHAS[d.style]||''}caja.textContent=motivos.length?motivos.join(' '):'Listo para fabricar: '+FABRICABLES[d.style]+' · '+d.font+' · '+({individual:'letras sueltas',connected:'letras unidas',base:'sobre placa'}[d.layout]||d.layout)+' · mayúscula '+d.height+' mm.';for(const b of ['comprobar','descargar','ver3d'])el(b).disabled=motivos.length>0;el('probeta').disabled=!servidor;return motivos.length===0}
 function estado(texto,tipo){const e=el('fab-estado');e.className='message'+(tipo?' '+tipo:'');e.replaceChildren();const pre=document.createElement('pre');pre.textContent=texto;e.append(pre)}
 function mostrarAvisos(lista){const c=el('fab-avisos');c.replaceChildren();for(const a of lista||[]){const d=document.createElement('div');d.className='aviso';d.textContent='⚠ '+a;c.append(d)}}
-function mostrarPiezas(piezas){const t=el('fab-piezas'),b=t.querySelector('tbody');b.replaceChildren();for(const p of piezas){const tr=document.createElement('tr');for(const v of [p.archivo,p.caracter+' · '+p.rol,p.cama?String(p.cama):'',p.medidas_mm.join(' × '),p.peso_g+' g']){const td=document.createElement('td');td.textContent=v;tr.append(td)}b.append(tr)}t.hidden=!piezas.length}
+function mostrarPiezas(piezas){
+  const t=el('fab-piezas'),b=t.querySelector('tbody');b.replaceChildren();
+  for(const p of piezas){
+    const tr=document.createElement('tr'),f=p.fabricacion;
+    for(const v of [p.archivo,p.caracter+' · '+p.rol,p.cama||'',(f?.medidas_cama_mm||p.medidas_mm).join(' × '),p.peso_g+' g',f?(f.avisos.join(' ')||'Cabe en la cama'):'']){
+      const td=document.createElement('td');td.textContent=v;tr.append(td);
+    }
+    b.append(tr);
+  }
+  t.hidden=!piezas.length;
+}
 async function llamar(ruta){const r=await fetch(ruta,{method:'POST',headers:cabeceras(),body:JSON.stringify(data())});if(r.status===401){el('caja-clave').hidden=false;throw Error('Escribe la clave de acceso y vuelve a intentarlo.')}if(!r.ok){let m='Error '+r.status;try{m=(await r.json()).error||m}catch(e){}throw Error(m)}const c=el('clave').value;if(c)guardarClave(c);return r}
 async function conBotones(fn){const bs=['comprobar','descargar','probeta','ver3d'].map(el);bs.forEach(b=>b.disabled=true);try{await fn()}catch(err){estado(err.message,'error')}finally{aptitud()}}
 el('comprobar').onclick=()=>conBotones(async()=>{estado('Calculando geometría…');const r=await llamar('/api/comprobar');const d=await r.json();estado(d.resumen.split('\nAVISO:')[0],'ok');mostrarAvisos(d.avisos);mostrarPiezas(d.piezas)});

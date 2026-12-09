@@ -30,6 +30,7 @@ LAYOUT_A_CONJUNTO = {"individual": "individual", "connected": "unidas", "base": 
 
 # Campos numéricos opcionales que la pestaña Fabricar añade (nombre web → campo Diseno)
 CAMPOS_EXTRA = {
+    "ancho_linea": "ancho_linea",
     "frente": "frente", "fondo": "fondo", "encaje": "encaje", "pared_encaje": "pared_encaje",
     "espaciado": "espaciado", "comp_xy": "comp_xy", "tira_led": "tira_led", "w_por_metro": "w_por_metro",
     "cable": "cable", "separacion": "separacion", "tornillo": "tornillo",
