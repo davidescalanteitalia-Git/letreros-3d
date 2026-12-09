@@ -1,8 +1,10 @@
+import asyncio
 import io
 import zipfile
 
 import pytest
 import trimesh
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 from servidor import app as modulo
@@ -92,6 +94,59 @@ def test_cuerpo_invalido_y_grande(cliente):
     assert cliente.post("/api/comprobar", content=b"no json").status_code == 400
     assert cliente.post("/api/comprobar", json=[1, 2]).status_code == 400
     assert cliente.post("/api/comprobar", content=b"{" + b" " * 30000 + b"}").status_code == 413
+
+
+def test_cuerpo_en_fragmentos_respeta_el_limite(monkeypatch):
+    monkeypatch.setattr(modulo, "MAX_CUERPO", 8)
+    modulo._historial.clear()
+    fragmentos = iter([b'{"a":', b'1234}'])
+
+    async def recibir():
+        return {"type": "http.request", "body": next(fragmentos), "more_body": True}
+
+    with pytest.raises(modulo.ErrorPeticion) as error:
+        asyncio.run(modulo._leer_proyecto(Request({"type": "http", "headers": []}, recibir)))
+    assert error.value.estado == 413
+
+
+def test_clave_no_ascii(cliente, monkeypatch):
+    monkeypatch.setattr(modulo, "CLAVE", "señal")
+    r = cliente.post("/api/comprobar", json=PROYECTO, headers={"X-Clave": "mala"})
+    assert r.status_code == 401
+
+
+def test_trabajo_conserva_su_plaza_hasta_terminar(monkeypatch):
+    async def comprobar():
+        plaza = asyncio.Semaphore(1)
+        terminar = asyncio.Event()
+        inicio = asyncio.Event()
+        llamadas = []
+
+        async def trabajo_lento(funcion, *args):
+            llamadas.append(funcion)
+            inicio.set()
+            await terminar.wait()
+
+        monkeypatch.setattr(modulo, "SEMAFORO", plaza)
+        monkeypatch.setattr(modulo, "run_in_threadpool", trabajo_lento)
+        monkeypatch.setattr(modulo, "TIEMPO_MAX", 0.05)
+
+        tarea = asyncio.create_task(modulo._trabajo(str))
+        await inicio.wait()
+        try:
+            with pytest.raises(modulo.ErrorPeticion) as primero:
+                await tarea
+            assert primero.value.estado == 503
+            assert plaza.locked()
+            with pytest.raises(modulo.ErrorPeticion) as segundo:
+                await modulo._trabajo(int)
+            assert segundo.value.estado == 503
+            assert llamadas == [str]
+        finally:
+            terminar.set()
+        await asyncio.wait_for(plaza.acquire(), timeout=1)
+
+    asyncio.run(comprobar())
 
 
 def test_limite_de_peticiones(cliente, monkeypatch):

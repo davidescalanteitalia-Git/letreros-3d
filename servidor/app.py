@@ -41,6 +41,7 @@ VENDOR = Path(__file__).resolve().parent / "estaticos" / "vendor"
 
 CLAVE = os.getenv("LETREROS_CLAVE", "")
 SEMAFORO = asyncio.Semaphore(max(1, int(os.getenv("LETREROS_CONCURRENCIA", "2"))))
+_trabajos_activos: set[asyncio.Task] = set()
 LIMITE_MIN = max(1, int(os.getenv("LETREROS_PETICIONES_MIN", "30")))
 _historial: dict[str, deque] = defaultdict(deque)
 
@@ -85,7 +86,7 @@ def _ip(request: Request) -> str:
 
 
 async def _leer_proyecto(request: Request) -> dict:
-    if CLAVE and not secrets.compare_digest(request.headers.get("x-clave", ""), CLAVE):
+    if CLAVE and not secrets.compare_digest(request.headers.get("x-clave", "").encode(), CLAVE.encode()):
         raise ErrorPeticion(401, "Clave incorrecta o ausente.")
     ip, ahora = _ip(request), time.monotonic()
     marcas = _historial[ip]
@@ -94,12 +95,14 @@ async def _leer_proyecto(request: Request) -> dict:
     if len(marcas) >= LIMITE_MIN:
         raise ErrorPeticion(429, "Demasiadas peticiones; espera un minuto.")
     marcas.append(ahora)
-    cuerpo = await request.body()
-    if len(cuerpo) > MAX_CUERPO:
-        raise ErrorPeticion(413, "Proyecto demasiado grande.")
+    cuerpo = bytearray()
+    async for fragmento in request.stream():
+        if len(cuerpo) + len(fragmento) > MAX_CUERPO:
+            raise ErrorPeticion(413, "Proyecto demasiado grande.")
+        cuerpo.extend(fragmento)
     try:
         datos = json.loads(cuerpo or b"{}")
-    except ValueError:
+    except (ValueError, RecursionError):
         raise ErrorPeticion(400, "El cuerpo no es JSON válido.") from None
     if not isinstance(datos, dict):
         raise ErrorPeticion(400, "Se esperaba un objeto JSON.")
@@ -107,15 +110,27 @@ async def _leer_proyecto(request: Request) -> dict:
 
 
 async def _trabajo(funcion, *args):
-    async with SEMAFORO:
-        try:
-            return await asyncio.wait_for(run_in_threadpool(funcion, *args), TIEMPO_MAX)
-        except asyncio.TimeoutError:
-            raise ErrorPeticion(503, "La generación tardó demasiado; reduce el texto o la precisión.") from None
-        except (lm.ErrorEntrada, ValueError) as e:
-            raise ErrorPeticion(422, str(e)) from None
-        except lm.ErrorGeometria as e:
-            raise ErrorPeticion(500, f"Error de geometría: {e}") from None
+    plaza = SEMAFORO
+
+    def liberar(trabajo):
+        _trabajos_activos.discard(trabajo)
+        plaza.release()
+        if not trabajo.cancelled():
+            trabajo.exception()  # La petición puede haber expirado antes de que terminara el hilo.
+
+    try:
+        async with asyncio.timeout(TIEMPO_MAX):
+            await plaza.acquire()
+            trabajo = asyncio.create_task(run_in_threadpool(funcion, *args))
+            _trabajos_activos.add(trabajo)
+            trabajo.add_done_callback(liberar)
+            return await asyncio.shield(trabajo)
+    except asyncio.TimeoutError:
+        raise ErrorPeticion(503, "La generación tardó demasiado; reduce el texto o la precisión.") from None
+    except (lm.ErrorEntrada, ValueError) as e:
+        raise ErrorPeticion(422, str(e)) from None
+    except lm.ErrorGeometria as e:
+        raise ErrorPeticion(500, f"Error de geometría: {e}") from None
 
 
 def _slug(texto: str) -> str:

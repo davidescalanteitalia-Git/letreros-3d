@@ -250,9 +250,10 @@ def exportar(proyecto: Proyecto, carpeta: str | Path, comprimir: bool = False) -
     if comprimir:
         zip_path = carpeta.with_suffix(".zip")
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
-            for f in sorted(carpeta.rglob("*")):
-                if f.is_file():
-                    z.write(f, f"{carpeta.name}/{f.relative_to(carpeta).as_posix()}")
+            archivos = (ARCHIVOS_FIJOS - {"camas"}) | {p.archivo for p in proyecto.piezas}
+            archivos.update(c["archivo"] for c in ficha["camas"])
+            for archivo in sorted(archivos):
+                z.write(carpeta / archivo, f"{carpeta.name}/{archivo}")
         return zip_path
     return carpeta
 

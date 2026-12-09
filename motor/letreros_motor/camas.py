@@ -18,7 +18,7 @@ import io
 import math
 import zipfile
 from dataclasses import dataclass, field
-from xml.sax.saxutils import quoteattr
+from xml.sax.saxutils import escape, quoteattr
 
 import numpy as np
 from shapely.geometry import MultiPoint
@@ -159,11 +159,11 @@ def modelo_3mf(objetos: list[tuple[str, np.ndarray, np.ndarray]], titulo: str = 
               'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">',
               '<metadata name="Application">Letreros 3D Studio</metadata>']
     if titulo:
-        partes.append(f"<metadata name=\"Title\">{titulo.replace('&', '&amp;').replace('<', '&lt;')}</metadata>")
+        partes.append(f'<metadata name="Title">{escape(titulo)}</metadata>')
     partes.append("<resources>")
     for i, (nombre, v, f) in enumerate(objetos, start=1):
         partes.append(f'<object id="{i}" type="model" name={quoteattr(nombre)}><mesh><vertices>')
-        partes.append("".join(f'<vertex x="{x:.4f}" y="{y:.4f}" z="{z:.4f}"/>' for x, y, z in v))
+        partes.append("".join(f'<vertex x="{x:.12f}" y="{y:.12f}" z="{z:.12f}"/>' for x, y, z in v))
         partes.append("</vertices><triangles>")
         partes.append("".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in f))
         partes.append("</triangles></mesh></object>")
@@ -216,6 +216,8 @@ def contornos_dxf(proyecto) -> bytes:
         doc.layers.add(nombre, color=color)
     msp = doc.modelspace()
     minx, miny, _, _ = proyecto.medidas()
+    d = proyecto.diseno
+    radio_cable = (min(d.cable, d.neon_ancho) if d.estructura == "neon" else d.cable) / 2
     for r in proyecto.letras:
         capa = "PLACA" if (r.letra.indice == 0 and r.letra.caracter == "base") else "LETRAS"
         for poly in r.letra.forma.geoms:
@@ -225,7 +227,7 @@ def contornos_dxf(proyecto) -> bytes:
         for (xa, ya), (xb, yb) in r.juntas:
             msp.add_line((xa - minx, ya - miny), (xb - minx, yb - miny), dxfattribs={"layer": "CORTES"})
         for x, y in r.puntos_cable:
-            msp.add_circle((x - minx, y - miny), proyecto.diseno.cable / 2, dxfattribs={"layer": "CABLE"})
+            msp.add_circle((x - minx, y - miny), radio_cable, dxfattribs={"layer": "CABLE"})
     texto = io.StringIO()
     doc.write(texto)
     return texto.getvalue().encode("utf-8")
