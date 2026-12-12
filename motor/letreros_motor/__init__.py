@@ -12,7 +12,7 @@ v0.5: estructuras lateral, doble, neón flex y caja de luz; plan de LED por fila
 v0.6: letras unidas por piezas de N letras (cortes elegidos, tapas desplazadas que traban
       la junta) y una sola salida de cable al principio o al final.
 """
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 from .diseno import ESTRUCTURAS, Diseno, validar  # noqa: E402
 from .errores import ErrorEntrada, ErrorGeometria  # noqa: E402

@@ -64,6 +64,54 @@ def _ojo_cerradura(x: float, y: float, fondo: float):
     return pad, vacio
 
 
+def _tabiques_entre_letras(unidades: list[Letra], interior: MultiPolygon, d: Diseno, av: list[str]) -> MultiPolygon:
+    """Tabiques delgados entre letras contiguas de una misma línea, y entre
+    líneas consecutivas, para que la luz de una letra no se cuele en la de al
+    lado (compartimentos independientes, como en los rótulos profesionales de
+    caja de luz). Solo se levanta tabique donde hay hueco real: si dos letras
+    están demasiado pegadas para que quepa una pared, se avisa y se deja sin
+    separar en ese punto."""
+    if not d.separar_letras or len(unidades) < 2:
+        return MultiPolygon()
+    grosor = max(d.pared, 1.2)
+    muros = []
+
+    por_linea: dict[int, list[Letra]] = {}
+    for u in unidades:
+        por_linea.setdefault(u.linea, []).append(u)
+
+    for linea, us in por_linea.items():
+        us = sorted(us, key=lambda u: u.forma.bounds[0])
+        for a, b in zip(us, us[1:]):
+            xa, xb = a.forma.bounds[2], b.forma.bounds[0]
+            if xb - xa <= grosor + 1.0:
+                av.append(f"Caja de luz: «{a.caracter}» y «{b.caracter}» están demasiado juntas para un tabique; "
+                          "esa unión queda sin separar.")
+                continue
+            xm = (xa + xb) / 2.0
+            miny = min(a.forma.bounds[1], b.forma.bounds[1]) - 1000.0
+            maxy = max(a.forma.bounds[3], b.forma.bounds[3]) + 1000.0
+            muros.append(box(xm - grosor / 2, miny, xm + grosor / 2, maxy))
+
+    if len(por_linea) > 1:
+        franjas = []
+        for linea, us in por_linea.items():
+            franjas.append((linea, min(u.forma.bounds[1] for u in us), max(u.forma.bounds[3] for u in us),
+                           min(u.forma.bounds[0] for u in us), max(u.forma.bounds[2] for u in us)))
+        franjas.sort(key=lambda t: -t[2])  # de la línea más alta (arriba) a la más baja
+        for (_, miny1, _maxy1, minx1, maxx1), (_, _miny2, maxy2, minx2, maxx2) in zip(franjas, franjas[1:]):
+            if miny1 - maxy2 <= grosor + 1.0:
+                av.append("Caja de luz: dos líneas de texto están demasiado juntas para un tabique entre ellas.")
+                continue
+            ym = (miny1 + maxy2) / 2.0
+            minx, maxx = min(minx1, minx2) - 1000.0, max(maxx1, maxx2) + 1000.0
+            muros.append(box(minx, ym - grosor / 2, maxx, ym + grosor / 2))
+
+    if not muros:
+        return MultiPolygon()
+    return multipoligono(unary_union(muros).intersection(interior))
+
+
 def construir_caja_luz(unidades: list[Letra], d: Diseno) -> ResultadoLetra:
     from .conjunto import contorno_placa
 
@@ -78,8 +126,13 @@ def construir_caja_luz(unidades: list[Letra], d: Diseno) -> ResultadoLetra:
     if not letras.within(galce.buffer(-(d.holgura + 1.0))):
         av.append("Caja de luz: hay letras muy cerca del borde; sube el margen de la placa.")
 
-    cuerpo = prisma(contorno, 0, p) - prisma(interior, d.fondo, p + 1) - prisma(galce, p - t_cara, p + 1)
-    rieles, filas, metros, paso = _rieles(interior, d, d.fondo)
+    tabiques = _tabiques_entre_letras(unidades, interior, d, av)
+    hueco_interior = multipoligono(interior.difference(tabiques)) if not tabiques.is_empty else interior
+    if d.separar_letras and not tabiques.is_empty:
+        av.append("Caja de luz: letras separadas con tabiques internos (compartimentos independientes para la tira LED).")
+
+    cuerpo = prisma(contorno, 0, p) - prisma(hueco_interior, d.fondo, p + 1) - prisma(galce, p - t_cara, p + 1)
+    rieles, filas, metros, paso = _rieles(hueco_interior, d, d.fondo)
     minx, miny, maxx, maxy = interior.bounds
     ojos = []
     if maxx - minx > 60 and maxy - miny > 50:

@@ -2,7 +2,7 @@
 
 Aplicación propia para diseño y futura fabricación de letreros corpóreos impresos en 3D.
 
-## Estado actual (v0.8)
+## Estado actual (v0.9)
 **Web + motor en un solo contenedor.** `letreros.d4digitalstudio.it` sirve el editor (`index.html`) y la API del motor (`servidor/app.py`, FastAPI):
 - Diseñar: texto, fuente, medidas, estructura; guardar/abrir proyecto JSON; boceto SVG.
 - **Fabricar STL**: comprobar el diseño (medidas reales, peso PETG, metros de LED, avisos por letra), **visor 3D de la geometría real** (vista explotada, corte, luz encendida), descargar todas las piezas en ZIP (STL por pieza + `LEEME.txt` con montaje + `ficha.json`) y la probeta de holguras.
@@ -18,6 +18,8 @@ Aplicación propia para diseño y futura fabricación de letreros corpóreos imp
 - **8 estructuras**: frontal (frente a presión), halo (separadores), caja, maciza, **lateral iluminado** (frente opaco, cuerpo translúcido), **doble luz** (frente y trasera translúcidos, separadores metálicos), **neón flex** (base o placa común con canal a la medida del neón) y **caja de luz** (caja con galce, guías de tira, colgadores; difusor con letras en relieve + máscara calada a ras).
 - **Luz e instalación**: filas de LED según la distancia a la cara, metros por letra, consumo, amperios, fuente con 20 % de margen y puntos de alimentación (con los W/m de tu tira).
 - **Fijaciones**: torretas para inserto roscado M4, agujeros pasantes avellanados o colgadores, marcados en la plantilla de taladro.
+- **Placa: borde ondulado** (v0.9): además de rectangular y silueta, la placa común admite un contorno festoneado en lóbulos regulares (amplitud y periodo ajustables), siempre abultando hacia fuera sin tocar las letras.
+- **Caja de luz: separar letras** (v0.9): tabiques internos entre letras contiguas (y entre líneas de texto) para que cada una tenga su propio compartimento de tira LED y no haya fuga de luz entre caracteres; avisa si dos letras están demasiado juntas para el tabique.
 
 El motor también se usa sin web desde PowerShell: ver `motor/README.md`.
 
