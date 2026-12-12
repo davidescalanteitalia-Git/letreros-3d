@@ -37,6 +37,7 @@ CAMPOS_EXTRA = {
     "placa_agujero": "placa_agujero", "precio_kg": "precio_kg", "precio_led_m": "precio_led_m",
     "paso_led": "paso_led", "neon_ancho": "neon_ancho", "neon_alto": "neon_alto", "neon_borde": "neon_borde",
     "mascara": "mascara", "repisa": "repisa", "tension": "tension", "letras_por_pieza": "letras_por_pieza",
+    "placa_onda_amplitud": "placa_onda_amplitud", "placa_onda_periodo": "placa_onda_periodo",
 }
 LIMITE_TEXTO_CAMPO = 100
 
@@ -118,6 +119,9 @@ def diseno_desde_web(datos: dict) -> Diseno:
     drenaje = datos.get("drenaje")
     if drenaje is not None:
         kwargs["drenaje"] = drenaje in (True, "true", "1", "on", 1)
+    separar_letras = datos.get("separar_letras")
+    if separar_letras is not None:
+        kwargs["separar_letras"] = separar_letras in (True, "true", "1", "on", 1)
 
     bedx, bedy = _numero(datos, "bedx", "Cama X"), _numero(datos, "bedy", "Cama Y")
     if bedx is not None and bedy is not None:

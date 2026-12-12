@@ -1,9 +1,11 @@
 """Cómo se agrupan las letras: sueltas, unidas en una pieza o sobre una placa común."""
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 
-from shapely.geometry import LineString, MultiPolygon, Point, box
+from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
+from shapely.geometry.polygon import orient
 from shapely.ops import nearest_points, unary_union
 
 from .errores import ErrorEntrada
@@ -119,12 +121,49 @@ def _por_piezas(unidad: Letra, ls: list[Letra], n: int, avisos: list[str]) -> Le
     return _r(unidad, cortes=tuple(cortes), partes=tuple(nombres))
 
 
+def _onda_poligono(poligono: Polygon, amplitud: float, periodo: float) -> Polygon:
+    """Festonea el contorno exterior de un polígono en lóbulos regulares.
+
+    Cada lóbulo abulta `amplitud` mm hacia fuera a lo largo de `periodo` mm de
+    arco; el desplazamiento nunca es hacia dentro, así el borde queda como una
+    guirnalda/nube alrededor de la silueta original (que sigue completamente
+    contenida). Los agujeros interiores, si los hay, no se tocan."""
+    anillo = poligono.exterior
+    largo = anillo.length
+    if largo <= 2 * periodo:
+        return poligono
+    n = max(16, round(largo / periodo * 24))  # ~24 puntos por lóbulo, para una curva suave
+    paso = largo / n
+    media_muestra = min(paso, periodo) / 4.0
+    puntos = []
+    for i in range(n):
+        s = i * paso
+        p = anillo.interpolate(s % largo)
+        p0 = anillo.interpolate((s - media_muestra) % largo)
+        p1 = anillo.interpolate((s + media_muestra) % largo)
+        tx, ty = p1.x - p0.x, p1.y - p0.y
+        tl = math.hypot(tx, ty) or 1.0
+        tx, ty = tx / tl, ty / tl
+        nx, ny = ty, -tx  # normal hacia fuera de un anillo orientado CCW
+        fase = (s % periodo) / periodo
+        bulto = (math.sin(2 * math.pi * fase - math.pi / 2) + 1) / 2.0  # 0..1, solo hacia fuera
+        puntos.append((p.x + nx * bulto * amplitud, p.y + ny * bulto * amplitud))
+    festoneado = Polygon(puntos, poligono.interiors)
+    return festoneado if festoneado.is_valid else festoneado.buffer(0)
+
+
 def contorno_placa(formas, d) -> MultiPolygon:
-    """Contorno de la placa común o de la caja de luz: rectángulo con margen, o silueta suavizada."""
+    """Contorno de la placa común o de la caja de luz: rectángulo con margen,
+    silueta suavizada, o silueta con borde ondulado (festón tipo nube)."""
     m = d.placa_margen
-    if d.placa_forma == "silueta":
+    if d.placa_forma in ("silueta", "ondulada"):
         contorno = multipoligono(formas.buffer(m, join_style=1).buffer(-m / 3, join_style=1).buffer(m / 3, join_style=1))
-        return multipoligono(unary_union(contorno.geoms).convex_hull) if len(contorno.geoms) > 1 else contorno
+        contorno = multipoligono(unary_union(contorno.geoms).convex_hull) if len(contorno.geoms) > 1 else contorno
+        if d.placa_forma == "ondulada":
+            ondulados = [_onda_poligono(orient(p, 1.0), d.placa_onda_amplitud, d.placa_onda_periodo)
+                        for p in poligonos(contorno)]
+            contorno = multipoligono(unary_union(ondulados))
+        return contorno
     minx, miny, maxx, maxy = formas.bounds
     return MultiPolygon([box(minx - m, miny - m, maxx + m, maxy + m)])
 

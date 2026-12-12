@@ -59,10 +59,13 @@ class Diseno:
     conjunto: str = "individual"   # individual | unidas | placa
     puente: float = 0.0            # unidas: cierra huecos entre letras de hasta este ancho
     barra: float = 0.0             # unidas: barra inferior de esta altura (0 = sin barra)
-    placa_forma: str = "rect"      # placa: rect | silueta
+    placa_forma: str = "rect"      # placa: rect | silueta | ondulada
     placa_margen: float = 15.0     # placa: margen alrededor de las letras
     placa_grosor: float = 4.0      # placa: grosor
     placa_agujero: float = 5.0     # placa: Ø agujeros de fijación (0 = sin agujeros)
+    placa_onda_amplitud: float = 6.0   # placa_forma=ondulada: altura de cada lóbulo
+    placa_onda_periodo: float = 45.0   # placa_forma=ondulada: longitud de arco de cada lóbulo
+    separar_letras: bool = False   # caja_luz: tabique entre letras contiguas (evita fuga de luz)
     dividir: bool = True           # dividir automáticamente lo que no cabe en la cama
     precio_kg: float = 25.0        # €/kg de filamento (presupuesto)
     precio_led_m: float = 0.0      # €/m de tira LED (presupuesto)
@@ -122,6 +125,8 @@ _RANGOS = {
     "neon_borde": (2, 30),
     "mascara": (0.8, 4),
     "repisa": (1.5, 10),
+    "placa_onda_amplitud": (1.5, 25),
+    "placa_onda_periodo": (15, 150),
 }
 
 _NOMBRES = {
@@ -134,6 +139,7 @@ _NOMBRES = {
     "precio_kg": "Precio del filamento", "precio_led_m": "Precio de la tira LED",
     "paso_led": "Separación entre filas de LED", "neon_ancho": "Ancho del neón", "neon_alto": "Alto del neón",
     "neon_borde": "Borde de la base del neón", "mascara": "Grosor de la máscara", "repisa": "Galce de la caja",
+    "placa_onda_amplitud": "Amplitud del borde ondulado", "placa_onda_periodo": "Periodo del borde ondulado",
 }
 
 
@@ -190,12 +196,17 @@ def validar(d: Diseno) -> tuple[Diseno, list[str]]:
     tension = _num("tension", d.tension)
     if tension not in TENSIONES:
         raise ErrorEntrada("Tensión de la tira: 5, 12 o 24 V.")
-    if d.placa_forma not in ("rect", "silueta"):
-        raise ErrorEntrada("La forma de la placa es 'rect' o 'silueta'.")
+    if d.placa_forma not in ("rect", "silueta", "ondulada"):
+        raise ErrorEntrada("La forma de la placa es 'rect', 'silueta' u 'ondulada'.")
+    if d.placa_forma == "ondulada" and d.placa_onda_periodo <= 2 * d.placa_onda_amplitud:
+        raise ErrorEntrada(
+            f"Periodo del borde ondulado ({d.placa_onda_periodo:g} mm) demasiado corto para su amplitud "
+            f"({d.placa_onda_amplitud:g} mm): los lóbulos se solaparían. Sube el periodo o baja la amplitud."
+        )
     from .fuentes import obtener_fuente
     obtener_fuente(d.fuente)
     d = replace(d, letras_por_pieza=lpp, tension=tension, interlineado=interlineado, tira_led=tira, cable=cable, drenaje=bool(d.drenaje), dividir=bool(d.dividir),
-                placa_agujero=agujero, **cambios)
+                separar_letras=bool(d.separar_letras), placa_agujero=agujero, **cambios)
     if d.conjunto == "placa" and d.estructura in ("halo", "doble"):
         raise ErrorEntrada("La placa común no se combina con halo ni doble: van separados de la pared.")
     if d.barra > d.altura * 0.6:
@@ -204,6 +215,8 @@ def validar(d: Diseno) -> tuple[Diseno, list[str]]:
     p, avisos = d.profundidad, []
     if d.estructura == "caja_luz" and d.conjunto != "individual":
         avisos.append("Caja de luz: la construcción del conjunto no se usa (todas las letras van en la cara de la caja).")
+    if d.separar_letras and d.estructura != "caja_luz":
+        avisos.append("'Separar letras' solo se aplica a la caja de luz; se ignora con esta estructura.")
     if d.estructura in ("frontal", "lateral"):
         minimo = d.fondo + d.frente + d.encaje + 2
         if p < minimo:
