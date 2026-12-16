@@ -41,6 +41,7 @@ class Plan:
     nombres: list[str]
     cortes_y: list[float] = field(default_factory=list)  # y de los cortes horizontales
     juntas: list[tuple[str, LineString]] = field(default_factory=list)  # (partes unidas, tramo del corte)
+    avisos: list[str] = field(default_factory=list)  # avisos del corte escalonado (p. ej. astilla forzada)
 
 
 def _cruces(forma: MultiPolygon, x: float) -> list[float]:
@@ -96,6 +97,60 @@ def _plan_1d(forma, lim, macizo, holgura, evitar):
     return cortes, regiones, hembras
 
 
+def _plan_1d_escalonado(forma, lim, macizo, holgura, evitar_x, renglones):
+    """Como `_plan_1d`, pero con cada renglón de texto cortado por su cuenta
+    (mismo número de piezas en todos) y unido en franjas de borde escalonado.
+    Devuelve (cortes, regiones, hembras, avisos)."""
+    minx, _, maxx, _ = forma.bounds
+    if maxx - minx <= lim:
+        franja = box(minx - 60, forma.bounds[1] - 60, maxx + 60, forma.bounds[3] + 60)
+        return [], [franja], [franja], []
+
+    rengs = list(renglones)
+
+    def franja_de(i):
+        y0, y1 = rengs[i]
+        margen_arriba = (rengs[i - 1][0] - y1) / 2 if i > 0 else 60.0
+        margen_abajo = (y0 - rengs[i + 1][1]) / 2 if i < len(rengs) - 1 else 60.0
+        caja = box(minx - 60, y0 - margen_abajo, maxx + 60, y1 + margen_arriba)
+        return multipoligono(forma.intersection(caja))
+
+    franjas_renglon = [franja_de(i) for i in range(len(rengs))]
+
+    n = max(2, math.ceil((maxx - minx) / lim))
+    cortes_por_renglon = None
+    for _ in range(6):
+        intentos = [_elegir_cortes(fr, minx, maxx, lim, n, evitar_x) for fr in franjas_renglon]
+        if all(c is not None for c in intentos):
+            cortes_por_renglon = intentos
+            break
+        n += 1
+
+    avisos = []
+    if cortes_por_renglon is None:
+        n -= 1
+        cortes_por_renglon = []
+        for fr in franjas_renglon:
+            cortes = _elegir_cortes(fr, minx, maxx, lim, n, evitar_x)
+            if cortes is None:
+                paso = (maxx - minx) / n
+                cortes = [round(minx + paso * k, 2) for k in range(1, n)]
+                avisos.append("Una línea del texto no tiene sitio para tantas piezas sin dejar "
+                              "astillas; se forzó el corte más parecido.")
+            cortes_por_renglon.append(cortes)
+
+    columnas_por_renglon, hembras_por_renglon = [], []
+    for fr, cortes in zip(franjas_renglon, cortes_por_renglon):
+        reg, hem = _regiones(fr, cortes, macizo, holgura)
+        columnas_por_renglon.append(reg)
+        hembras_por_renglon.append(hem)
+
+    regiones = [unary_union([columnas_por_renglon[i][k] for i in range(len(rengs))]) for k in range(n)]
+    hembras = [unary_union([hembras_por_renglon[i][k] for i in range(len(rengs))]) for k in range(n)]
+    cortes_repr = max(cortes_por_renglon, key=len)
+    return cortes_repr, regiones, hembras, avisos
+
+
 def _regiones(forma, cortes, macizo, holgura):
     """Franjas entre cortes verticales; en macizas, con cola de milano en cada tramo cortado."""
     minx, _, maxx, _ = forma.bounds
@@ -137,9 +192,10 @@ def corte_estrecho(forma: MultiPolygon, x0: float, x1: float, evitar=()) -> floa
     return round(mejor if mejor is not None else (x0 + x1) / 2, 2)
 
 
-def planificar(forma: MultiPolygon, cama, macizo: bool, holgura: float, puntos) -> Plan:
+def planificar(forma: MultiPolygon, cama, macizo: bool, holgura: float, puntos, renglones: tuple = ()) -> Plan:
     """Plan de corte. `puntos` = [(x, y)] de cable/separadores que no deben cortarse
-    (por compatibilidad también acepta una lista de x)."""
+    (por compatibilidad también acepta una lista de x). `renglones` = rangos (y0, y1)
+    de cada línea de texto; con más de uno, cada línea se corta por su cuenta."""
     puntos = [(p, None) if isinstance(p, (int, float)) else tuple(p) for p in puntos]
     evitar_x = [x for x, _ in puntos]
     evitar_y = [y for _, y in puntos if y is not None]
@@ -149,11 +205,15 @@ def planificar(forma: MultiPolygon, cama, macizo: bool, holgura: float, puntos) 
     lim = limite_ancho(forma, cama, macizo)
 
     if lim > 0:  # una sola fila: partes A, B, C…
-        cortes, regiones, hembras = _plan_1d(forma, lim, macizo, holgura, evitar_x)
+        if len(renglones) > 1:
+            cortes, regiones, hembras, avisos = _plan_1d_escalonado(forma, lim, macizo, holgura, evitar_x, renglones)
+        else:
+            cortes, regiones, hembras = _plan_1d(forma, lim, macizo, holgura, evitar_x)
+            avisos = []
         nombres = list(string.ascii_uppercase[: len(regiones)])
         juntas = [(nombres[k] + nombres[k + 1], LineString([(x, miny - 1), (x, maxy + 1)])) for k, x in enumerate(cortes)]
         return Plan(cortes, [multipoligono(r) for r in regiones], [multipoligono(h) for h in hembras], nombres,
-                    [], juntas)
+                    [], juntas, avisos)
 
     # Varias filas: franjas horizontales de alto ≤ lado corto de la cama, y cada franja en vertical.
     lim_alto = min(cx, cy) - MARGEN_CAMA - extra - 1.0
@@ -227,8 +287,8 @@ def _elegir_cortes(forma, minx, maxx, lim, n, evitar_x):
             if puntos is None or p < puntos:
                 mejor, puntos = x, p
             x += 1.0
-        cortes.append(round(mejor, 2))
-        inicio = mejor
+        cortes.append(round(mejor if mejor is not None else (lo + hi) / 2, 2))
+        inicio = mejor if mejor is not None else (lo + hi) / 2
     if maxx - inicio > lim + 1e-6:
         return None
     return cortes
@@ -260,9 +320,8 @@ def empalmes(huecos: MultiPolygon, juntas, holgura: float) -> list[MultiPolygon]
         if isinstance(j, (int, float)):
             j = ("", LineString([(j, huecos.bounds[1] - 1), (j, huecos.bounds[3] + 1)]))
         _, seg = j
-        x0, y0, x1, y1 = seg.bounds
         r = EMPALME_ANCHO / 2
-        zona_caja = box(x0 - r, y0, x1 + r, y1) if x1 - x0 < 1e-6 else box(x0, y0 - r, x1, y1 + r)
+        zona_caja = seg.buffer(r, cap_style=2)
         zona = huecos.intersection(zona_caja)
         zona = multipoligono(zona.buffer(-max(holgura, 0.2), join_style=2))
         res.append(MultiPolygon([p for p in poligonos(zona) if p.area > 30]))
