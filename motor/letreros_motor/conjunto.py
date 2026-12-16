@@ -153,16 +153,21 @@ def _onda_poligono(poligono: Polygon, amplitud: float, periodo: float) -> Polygo
 
 
 def renglones_de(unidades: list[Letra]) -> tuple:
-    """Rango (y_min, y_max) de cada línea de texto presente en `unidades`,
-    de arriba hacia abajo. Si todas están en la misma línea, devuelve una
+    """Por cada línea de texto presente en `unidades`, de arriba hacia abajo:
+    (y_min, y_max, unión de las formas de esa línea). La unión de formas es la
+    que usa el corte escalonado para encontrar el hueco real entre letras —
+    el contorno de la placa/caja no sirve porque no tiene huecos entre ellas
+    (silueta y rect se rellenan; con varias líneas, silueta además las funde
+    en un casco convexo). Si todas están en la misma línea, devuelve una
     tupla de un solo elemento."""
     por_linea: dict[int, list[Letra]] = {}
     for u in unidades:
         por_linea.setdefault(u.linea, []).append(u)
     rangos = []
     for n in por_linea:
-        ys = [u.forma.bounds[1] for u in por_linea[n]] + [u.forma.bounds[3] for u in por_linea[n]]
-        rangos.append((min(ys), max(ys)))
+        formas = [u.forma for u in por_linea[n]]
+        ys = [f.bounds[1] for f in formas] + [f.bounds[3] for f in formas]
+        rangos.append((min(ys), max(ys), multipoligono(unary_union(formas))))
     rangos.sort(key=lambda r: -r[1])
     return tuple(rangos)
 

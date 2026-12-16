@@ -10,6 +10,8 @@ def test_renglones_de_agrupa_por_linea():
     rengs = renglones_de([arriba, abajo])
     assert len(rengs) == 2
     assert rengs[0][0] > rengs[1][1]  # el renglón de arriba va primero y no se solapa con el de abajo
+    assert rengs[0][2].equals(arriba.forma)  # tercer elemento: unión de las formas de esa línea
+    assert rengs[1][2].equals(abajo.forma)
 
 
 def test_planificar_escalonado_no_corta_letras():
@@ -22,13 +24,17 @@ def test_planificar_escalonado_no_corta_letras():
     arriba = [box(0, 100, 71, 140), box(73, 100, 150, 140)]
     # Renglón de abajo: hueco en x=77..79 (desplazado respecto al de arriba).
     abajo = [box(0, 0, 77, 40), box(79, 0, 150, 40)]
-    forma = MultiPolygon([*arriba, *abajo])
-    renglones = ((100.0, 140.0), (0.0, 40.0))
+    # La placa en sí es un contorno sólido (como contorno_placa produce en la
+    # app real): no tiene huecos entre letras, por eso el corte tiene que
+    # buscarse contra las formas reales de cada renglón, no contra la placa.
+    forma = MultiPolygon([box(0, 0, 150, 140)])
+    renglones = ((100.0, 140.0, MultiPolygon(arriba)), (0.0, 40.0, MultiPolygon(abajo)))
 
-    # cama=(90,400,325) con macizo=True → lim = 90 - 2 (margen) - 8 (cola) = 80 mm;
-    # ancho total 150 mm → un corte, con 10 mm de margen de búsqueda [70, 80]
-    # donde caen los dos huecos (en x distintos).
-    plan = planificar(forma, cama=(90.0, 400.0, 325.0), macizo=True, holgura=0.25,
+    # cama=(90,400,325) con macizo=False (hueca, sin cola de milano: el corte
+    # recto no tiene el bulto de la cola que podría pisar la letra vecina) →
+    # lim = 90 - 2 (margen) = 88 mm; ancho total 150 mm → un corte, con
+    # margen de búsqueda donde caen los dos huecos (en x distintos).
+    plan = planificar(forma, cama=(90.0, 400.0, 325.0), macizo=False, holgura=0.25,
                        puntos=[], renglones=renglones)
 
     for region in plan.regiones:
@@ -37,3 +43,33 @@ def test_planificar_escalonado_no_corta_letras():
             # trozo.area ~0 es solo un borde que se toca (sin solapar área real);
             # lo que no puede pasar es un área intermedia (letra partida a la mitad).
             assert trozo.area < 1.0 or trozo.area > bloque.area - 1.0
+
+
+def test_letrero_dos_lineas_no_corta_letras_reales():
+    """Letrero de dos líneas real (tipo APERTO/BENVENUTO, caja de luz — el
+    caso real del reporte original: "placa luminosa") dividido para la cama
+    de la A2L: ninguna pieza debe partir una letra por la mitad.
+
+    Se usa `estructura="caja_luz"` (cuerpo hueco, corte recto + empalme
+    interior, sin cola de milano) porque ahí el corte en sí no lleva ningún
+    bulto que pueda pisar la letra vecina — es la prueba limpia de que el
+    corte cae en el hueco. Con `conjunto="placa"` (maciza, cola de milano)
+    la mejora también elige mejor la x de cada línea, pero la cola de
+    milano en sí (pensada para trabar piezas, no para esquivar letras)
+    puede sobresalir unos mm sobre una letra vecina según lo apretado que
+    esté el hueco; es una limitación física de ese sistema de unión, no
+    algo que esta mejora pueda evitar del todo."""
+    from letreros_motor.diseno import Diseno, validar
+    from letreros_motor.proyecto import generar_letrero
+    d, _ = validar(Diseno(texto="APERTO\nBENVENUTO", altura=110, estructura="caja_luz", fuente="bebas-neue"))
+    proyecto = generar_letrero(d)
+    caja = next(r for r in proyecto.letras if r.letra.caracter == "caja")
+    piezas_cuerpo = [p for p in caja.piezas if p.rol == "cuerpo"]
+    assert len(piezas_cuerpo) > 1  # confirma que de verdad se dividió en varias piezas
+    for y0, y1, letras in caja.letra.renglones:
+        for letra in letras.geoms:
+            trozos_con_material = [p for p in piezas_cuerpo if p.huella.intersection(letra).area > 1.0]
+            # la letra entera debe caer dentro de UNA sola pieza, nunca repartida entre dos
+            assert len(trozos_con_material) == 1
+            trozo = trozos_con_material[0].huella.intersection(letra)
+            assert trozo.area > letra.area - 1.0

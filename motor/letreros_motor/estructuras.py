@@ -587,7 +587,8 @@ def _dividir(res, letra, d, forma, hueco, solidos, puntos, forzado=False):
     if forzado:
         plan = plan_forzado(forma, list(letra.cortes), list(letra.partes), macizo, d.holgura)
     else:
-        plan = planificar(forma, d.cama, macizo, d.holgura, puntos)
+        plan = planificar(forma, d.cama, macizo, d.holgura, puntos, renglones=getattr(letra, "renglones", ()))
+    res.avisos.extend(plan.avisos)
     tapas = _plan_tapas(forma, plan, d) if forzado and not macizo else None
     alto = d.profundidad + d.separacion + 60
     for rol, solido in solidos:

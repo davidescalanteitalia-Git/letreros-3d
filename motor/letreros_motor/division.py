@@ -97,9 +97,17 @@ def _plan_1d(forma, lim, macizo, holgura, evitar):
     return cortes, regiones, hembras
 
 
-def _plan_1d_escalonado(forma, lim, macizo, holgura, evitar_x, renglones):
+def _plan_1d_escalonado(forma, lim, macizo, holgura, puntos, renglones):
     """Como `_plan_1d`, pero con cada renglón de texto cortado por su cuenta
     (mismo número de piezas en todos) y unido en franjas de borde escalonado.
+
+    `renglones` = [(y0, y1, letras)] de arriba hacia abajo; el corte de cada
+    renglón se busca contra `letras` (las formas reales de esa línea, que sí
+    tienen huecos entre caracteres), y la franja que de verdad se recorta de
+    `forma` (el contorno de la placa/caja, sin huecos) se usa solo para
+    construir las regiones. `puntos` = [(x, y)] de cable/separadores a evitar;
+    cada renglón solo tiene en cuenta los puntos de SU propia línea (por y más
+    cercano), para que un punto de una línea no estorbe el hueco de la otra.
     Devuelve (cortes, regiones, hembras, avisos)."""
     minx, _, maxx, _ = forma.bounds
     if maxx - minx <= lim:
@@ -107,20 +115,30 @@ def _plan_1d_escalonado(forma, lim, macizo, holgura, evitar_x, renglones):
         return [], [franja], [franja], []
 
     rengs = list(renglones)
+    centros = [(y0 + y1) / 2 for y0, y1, _ in rengs]
+
+    def evitar_de(i):
+        seleccionados = []
+        for x, y in puntos:
+            if y is None or min(range(len(rengs)), key=lambda j: abs(y - centros[j])) == i:
+                seleccionados.append(x)
+        return seleccionados
 
     def franja_de(i):
-        y0, y1 = rengs[i]
+        y0, y1, _ = rengs[i]
         margen_arriba = (rengs[i - 1][0] - y1) / 2 if i > 0 else 60.0
         margen_abajo = (y0 - rengs[i + 1][1]) / 2 if i < len(rengs) - 1 else 60.0
         caja = box(minx - 60, y0 - margen_abajo, maxx + 60, y1 + margen_arriba)
         return multipoligono(forma.intersection(caja))
 
     franjas_renglon = [franja_de(i) for i in range(len(rengs))]
+    letras_renglon = [r[2] for r in rengs]
+    evitar_renglon = [evitar_de(i) for i in range(len(rengs))]
 
     n = max(2, math.ceil((maxx - minx) / lim))
     cortes_por_renglon = None
     for _ in range(6):
-        intentos = [_elegir_cortes(fr, minx, maxx, lim, n, evitar_x) for fr in franjas_renglon]
+        intentos = [_elegir_cortes(letras, minx, maxx, lim, n, ev) for letras, ev in zip(letras_renglon, evitar_renglon)]
         if all(c is not None for c in intentos):
             cortes_por_renglon = intentos
             break
@@ -130,8 +148,8 @@ def _plan_1d_escalonado(forma, lim, macizo, holgura, evitar_x, renglones):
     if cortes_por_renglon is None:
         n -= 1
         cortes_por_renglon = []
-        for fr in franjas_renglon:
-            cortes = _elegir_cortes(fr, minx, maxx, lim, n, evitar_x)
+        for letras, ev in zip(letras_renglon, evitar_renglon):
+            cortes = _elegir_cortes(letras, minx, maxx, lim, n, ev)
             if cortes is None:
                 paso = (maxx - minx) / n
                 cortes = [round(minx + paso * k, 2) for k in range(1, n)]
@@ -142,8 +160,12 @@ def _plan_1d_escalonado(forma, lim, macizo, holgura, evitar_x, renglones):
     columnas_por_renglon, hembras_por_renglon = [], []
     for fr, cortes in zip(franjas_renglon, cortes_por_renglon):
         reg, hem = _regiones(fr, cortes, macizo, holgura)
-        columnas_por_renglon.append(reg)
-        hembras_por_renglon.append(hem)
+        # `_regiones` extiende cada franja ±60 mm en y (pensado para una sola
+        # fila); aquí hay que recortarla de vuelta a la banda propia de este
+        # renglón, o se cuela en la banda del renglón vecino al unir columnas.
+        banda = box(-1e6, fr.bounds[1], 1e6, fr.bounds[3])
+        columnas_por_renglon.append([multipoligono(r.intersection(banda)) for r in reg])
+        hembras_por_renglon.append([multipoligono(h.intersection(banda)) for h in hem])
 
     regiones = [unary_union([columnas_por_renglon[i][k] for i in range(len(rengs))]) for k in range(n)]
     hembras = [unary_union([hembras_por_renglon[i][k] for i in range(len(rengs))]) for k in range(n)]
@@ -206,7 +228,7 @@ def planificar(forma: MultiPolygon, cama, macizo: bool, holgura: float, puntos, 
 
     if lim > 0:  # una sola fila: partes A, B, C…
         if len(renglones) > 1:
-            cortes, regiones, hembras, avisos = _plan_1d_escalonado(forma, lim, macizo, holgura, evitar_x, renglones)
+            cortes, regiones, hembras, avisos = _plan_1d_escalonado(forma, lim, macizo, holgura, puntos, renglones)
         else:
             cortes, regiones, hembras = _plan_1d(forma, lim, macizo, holgura, evitar_x)
             avisos = []
@@ -281,6 +303,9 @@ def _elegir_cortes(forma, minx, maxx, lim, n, evitar_x):
         mejor, puntos = None, None
         x = lo
         while x <= hi + 1e-9:
+            # sin `if longitudes:`: un cruce vacío (x cae en un hueco real, p.ej.
+            # entre dos letras sueltas) debe valer 0, el mejor coste posible, no
+            # quedar fuera de la comparación.
             longitudes = _cruces(forma, x)
             p = sum(longitudes) + 60 * sum(1 for L in longitudes if L < ASTILLA)
             p += sum(80 for e in evitar_x if abs(e - x) < EVITAR)
