@@ -15,6 +15,7 @@ from .errores import ErrorEntrada
 from .estructuras import Pieza, ResultadoLetra, construir_letra
 from .conjunto import agrupar, placa
 from .fuentes import obtener_fuente
+from .medida_objetivo import resolver
 from .texto import maquetar
 
 INSTRUCCIONES = {
@@ -117,6 +118,8 @@ class Proyecto:
 
 def generar_letrero(diseno: Diseno) -> Proyecto:
     d, avisos = validar(diseno)
+    d, avisos_medida = resolver(d)
+    avisos += avisos_medida
     obtener_fuente(d.fuente)
     letras = maquetar(d.texto, d.fuente, d.altura, d.espaciado, d.tolerancia, d.interlineado, d.alineacion)
     unidades, avisos_conjunto = agrupar(letras, d)

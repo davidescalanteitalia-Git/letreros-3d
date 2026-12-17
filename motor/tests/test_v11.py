@@ -80,3 +80,39 @@ def test_medida_objetivo_requiere_los_dos_campos():
     d, avisos = validar(Diseno(texto="HOLA", ancho_objetivo_mm=600.0))
     assert d.ancho_objetivo_mm == 0.0 and d.alto_objetivo_mm == 0.0
     assert any("ancho Y alto objetivo" in a for a in avisos)
+
+
+def test_resolver_medida_objetivo_ancho_alto_exactos():
+    from letreros_motor.diseno import Diseno, validar
+    from letreros_motor.medida_objetivo import resolver
+    from letreros_motor.conjunto import contorno_placa
+    from letreros_motor.texto import maquetar
+    d, _ = validar(Diseno(texto="HOLA", estructura="caja", conjunto="placa",
+                          placa_forma="rect", ancho_objetivo_mm=400.0, alto_objetivo_mm=120.0))
+    resuelto, avisos = resolver(d)
+    letras = maquetar(resuelto.texto, resuelto.fuente, resuelto.altura, resuelto.espaciado,
+                      resuelto.tolerancia, resuelto.interlineado, resuelto.alineacion)
+    from shapely.ops import unary_union
+    contorno = contorno_placa(unary_union([l.forma for l in letras]), resuelto)
+    minx, miny, maxx, maxy = contorno.bounds
+    assert abs((maxx - minx) - 400.0) < 1.0
+    assert abs((maxy - miny) - 120.0) < 1.0
+
+
+def test_resolver_medida_objetivo_ondulada_converge_o_avisa():
+    """placa_forma='ondulada' no es perfectamente lineal con el margen: debe
+    quedar dentro de ~1 mm tras el refinamiento, o avisar en vez de fallar."""
+    from letreros_motor.diseno import Diseno, validar
+    from letreros_motor.medida_objetivo import resolver
+    from letreros_motor.conjunto import contorno_placa
+    from letreros_motor.texto import maquetar
+    from shapely.ops import unary_union
+    d, _ = validar(Diseno(texto="HOLA", estructura="caja", conjunto="placa",
+                          placa_forma="ondulada", ancho_objetivo_mm=400.0, alto_objetivo_mm=120.0))
+    resuelto, avisos = resolver(d)
+    letras = maquetar(resuelto.texto, resuelto.fuente, resuelto.altura, resuelto.espaciado,
+                      resuelto.tolerancia, resuelto.interlineado, resuelto.alineacion)
+    contorno = contorno_placa(unary_union([l.forma for l in letras]), resuelto)
+    minx, miny, maxx, maxy = contorno.bounds
+    dentro_de_tolerancia = abs((maxx - minx) - 400.0) < 1.0 and abs((maxy - miny) - 120.0) < 1.0
+    assert dentro_de_tolerancia or any("No se alcanza la medida exacta" in a for a in avisos)
