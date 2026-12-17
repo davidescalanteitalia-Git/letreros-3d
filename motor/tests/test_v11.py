@@ -217,6 +217,26 @@ def test_resolver_medida_objetivo_texto_cuadrado_no_se_dispara():
     assert maxy - miny <= 200.0 + 1.0
 
 
+def test_planificar_escalonado_junta_sigue_el_corte_real_de_cada_linea():
+    """La junta (y la placa de empalme que se construye sobre ella) debe
+    seguir el borde escalonado real: un tramo vertical en la x de CADA
+    renglón, no solo la x de la línea con más cortes (eso dejaba la placa de
+    empalme sin cruzar el corte de la otra línea cuando los x eran distintos)."""
+    from shapely.geometry import MultiPolygon, box
+    from letreros_motor.division import planificar
+    arriba = MultiPolygon([box(0, 100, 71, 140), box(73, 100, 150, 140)])
+    abajo = MultiPolygon([box(0, 0, 77, 40), box(79, 0, 150, 40)])
+    forma = MultiPolygon([box(0, 0, 150, 140)])
+    renglones = ((100.0, 140.0, arriba), (0.0, 40.0, abajo))
+    plan = planificar(forma, cama=(90.0, 400.0, 325.0), macizo=False, holgura=0.25, puntos=[], renglones=renglones)
+    assert len(plan.juntas) == 1
+    _, seg = plan.juntas[0]
+    xs = {round(x, 1) for x, _ in seg.coords}
+    # las dos líneas cortaron en huecos distintos (71..73 arriba, 77..79
+    # abajo): la junta debe pasar por los dos x, no solo por uno.
+    assert len(xs) == 2
+
+
 def test_resolver_medida_objetivo_sin_placa_avisa_y_no_cambia():
     """Sin placa común ni caja de luz no hay nada que medir por fuera: debe
     avisar y dejar el diseño sin tocar."""
