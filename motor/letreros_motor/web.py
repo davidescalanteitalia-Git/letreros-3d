@@ -38,6 +38,7 @@ CAMPOS_EXTRA = {
     "paso_led": "paso_led", "neon_ancho": "neon_ancho", "neon_alto": "neon_alto", "neon_borde": "neon_borde",
     "mascara": "mascara", "repisa": "repisa", "tension": "tension", "letras_por_pieza": "letras_por_pieza",
     "placa_onda_amplitud": "placa_onda_amplitud", "placa_onda_periodo": "placa_onda_periodo",
+    "ancho_objetivo_mm": "ancho_objetivo_mm", "alto_objetivo_mm": "alto_objetivo_mm",
 }
 LIMITE_TEXTO_CAMPO = 100
 

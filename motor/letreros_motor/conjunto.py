@@ -152,6 +152,26 @@ def _onda_poligono(poligono: Polygon, amplitud: float, periodo: float) -> Polygo
     return festoneado if festoneado.is_valid else festoneado.buffer(0)
 
 
+def renglones_de(unidades: list[Letra]) -> tuple:
+    """Por cada línea de texto presente en `unidades`, de arriba hacia abajo:
+    (y_min, y_max, unión de las formas de esa línea). La unión de formas es la
+    que usa el corte escalonado para encontrar el hueco real entre letras —
+    el contorno de la placa/caja no sirve porque no tiene huecos entre ellas
+    (silueta y rect se rellenan; con varias líneas, silueta además las funde
+    en un casco convexo). Si todas están en la misma línea, devuelve una
+    tupla de un solo elemento."""
+    por_linea: dict[int, list[Letra]] = {}
+    for u in unidades:
+        por_linea.setdefault(u.linea, []).append(u)
+    rangos = []
+    for n in por_linea:
+        formas = [u.forma for u in por_linea[n]]
+        ys = [f.bounds[1] for f in formas] + [f.bounds[3] for f in formas]
+        rangos.append((min(ys), max(ys), multipoligono(unary_union(formas))))
+    rangos.sort(key=lambda r: -r[1])
+    return tuple(rangos)
+
+
 def contorno_placa(formas, d) -> MultiPolygon:
     """Contorno de la placa común o de la caja de luz: rectángulo con margen,
     silueta suavizada, o silueta con borde ondulado (festón tipo nube)."""
@@ -210,7 +230,8 @@ def placa(unidades: list[Letra], resultados, d):
 
     d_placa = replace(d, estructura="maciza", profundidad=g, cable=0, drenaje=False, tira_led=0, comp_xy=0,
                       fijacion="ninguna")
-    res = construir_letra(Letra(0, "base", contorno, contorno.bounds[0]), d_placa, retoques={"cuerpo": retocar})
+    res = construir_letra(Letra(0, "base", contorno, contorno.bounds[0], renglones=renglones_de(unidades)),
+                          d_placa, retoques={"cuerpo": retocar})
     from .estructuras import subir
     for p in res.piezas:
         p.rol = "placa"

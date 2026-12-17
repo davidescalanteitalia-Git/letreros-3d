@@ -113,11 +113,11 @@ def _tabiques_entre_letras(unidades: list[Letra], interior: MultiPolygon, d: Dis
 
 
 def construir_caja_luz(unidades: list[Letra], d: Diseno) -> ResultadoLetra:
-    from .conjunto import contorno_placa
+    from .conjunto import contorno_placa, renglones_de
 
     letras = multipoligono(unary_union([u.forma for u in unidades]))
     contorno = contorno_placa(letras, d)
-    caja = Letra(1, "caja", contorno, contorno.bounds[0])
+    caja = Letra(1, "caja", contorno, contorno.bounds[0], renglones=renglones_de(unidades))
     res = ResultadoLetra(caja, hueca=True)
     av = res.avisos
     p, t_cara = d.profundidad, d.frente + d.mascara

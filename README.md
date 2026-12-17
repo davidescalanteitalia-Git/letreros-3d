@@ -2,7 +2,7 @@
 
 Aplicación propia para diseño y futura fabricación de letreros corpóreos impresos en 3D.
 
-## Estado actual (v0.9)
+## Estado actual (v0.11)
 **Web + motor en un solo contenedor.** `letreros.d4digitalstudio.it` sirve el editor (`index.html`) y la API del motor (`servidor/app.py`, FastAPI):
 - Diseñar: texto, fuente, medidas, estructura; guardar/abrir proyecto JSON; boceto SVG.
 - **Fabricar STL**: comprobar el diseño (medidas reales, peso PETG, metros de LED, avisos por letra), **visor 3D de la geometría real** (vista explotada, corte, luz encendida), descargar todas las piezas en ZIP (STL por pieza + `LEEME.txt` con montaje + `ficha.json`) y la probeta de holguras.
@@ -20,6 +20,8 @@ Aplicación propia para diseño y futura fabricación de letreros corpóreos imp
 - **Fijaciones**: torretas para inserto roscado M4, agujeros pasantes avellanados o colgadores, marcados en la plantilla de taladro.
 - **Placa: borde ondulado** (v0.9): además de rectangular y silueta, la placa común admite un contorno festoneado en lóbulos regulares (amplitud y periodo ajustables), siempre abultando hacia fuera sin tocar las letras.
 - **Caja de luz: separar letras** (v0.9): tabiques internos entre letras contiguas (y entre líneas de texto) para que cada una tenga su propio compartimento de tira LED y no haya fuga de luz entre caracteres; avisa si dos letras están demasiado juntas para el tabique.
+- **Corte escalonado** (v0.11): en un letrero de varias líneas (placa común o caja de luz) que cabe en una sola fila de la cama por ancho, cada renglón de texto busca su propio corte en su hueco real entre letras, en vez de una sola x global para toda la altura; las juntas y placas de empalme siguen ese borde escalonado real (no solo la x de una línea). Si una línea no tiene sitio para tantas piezas sin dejar astillas, se usa el mismo corte en todas las líneas en vez de partir una letra, y avisa. **No cubre el caso de varias filas** (letrero más alto que el lado corto de la cama): ahí sigue el corte en rejilla de siempre y avisa de que esta mejora no se aplicó.
+- **Medida exterior objetivo** (v0.11): en lugar de fijar la altura de letra y el margen a mano, se puede pedir el ancho y el alto exteriores que debe medir la placa/caja (hay que poner los dos, o ninguno; solo tiene efecto con placa común o caja de luz) y el motor calcula solo la altura y el margen con un sistema 2×2, acotados siempre a los rangos válidos (altura 20–1000 mm, margen 3–100 mm) y sin pasarse del objetivo pedido aunque el texto sea casi cuadrado o el objetivo pedido sea menor que el texto; avisa cuando no alcanza la medida exacta.
 
 El motor también se usa sin web desde PowerShell: ver `motor/README.md`.
 

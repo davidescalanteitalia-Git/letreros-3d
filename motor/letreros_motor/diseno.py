@@ -41,6 +41,8 @@ class Diseno:
     texto: str
     estructura: str = "frontal"
     altura: float = 120.0          # altura de la MAYÚSCULA
+    ancho_objetivo_mm: float = 0.0   # medida exterior objetivo: resuelve altura y placa_margen (0 = desactivado)
+    alto_objetivo_mm: float = 0.0    # (hay que poner los dos, o ninguno)
     profundidad: float = 40.0      # grosor total del letrero montado (eje Z)
     pared: float = 1.6             # lateral de la letra (4 líneas de 0,4)
     frente: float = 2.0            # grosor del frente (frontal/halo)
@@ -140,6 +142,7 @@ _NOMBRES = {
     "paso_led": "Separación entre filas de LED", "neon_ancho": "Ancho del neón", "neon_alto": "Alto del neón",
     "neon_borde": "Borde de la base del neón", "mascara": "Grosor de la máscara", "repisa": "Galce de la caja",
     "placa_onda_amplitud": "Amplitud del borde ondulado", "placa_onda_periodo": "Periodo del borde ondulado",
+    "ancho_objetivo_mm": "Ancho exterior objetivo (mm)", "alto_objetivo_mm": "Alto exterior objetivo (mm)",
 }
 
 
@@ -174,6 +177,17 @@ def validar(d: Diseno) -> tuple[Diseno, list[str]]:
     agujero = _num("placa_agujero", d.placa_agujero)
     if agujero != 0 and not 3 <= agujero <= 10:
         raise ErrorEntrada("Ø de los agujeros de la placa entre 3 y 10 mm (o 0 para no hacerlos).")
+    ancho_obj = _num("ancho_objetivo_mm", d.ancho_objetivo_mm)
+    alto_obj = _num("alto_objetivo_mm", d.alto_objetivo_mm)
+    aviso_objetivo = None
+    if (ancho_obj != 0) != (alto_obj != 0):
+        aviso_objetivo = ("Pon ancho Y alto objetivo (o ninguno): con uno solo no hay bastante "
+                          "para resolver la altura y el margen.")
+        ancho_obj = alto_obj = 0.0
+    elif ancho_obj != 0 and not 50 <= ancho_obj <= 2000:
+        raise ErrorEntrada(f"{_NOMBRES['ancho_objetivo_mm']} debe estar entre 50 y 2000 mm (recibido {ancho_obj:g}).")
+    elif alto_obj != 0 and not 50 <= alto_obj <= 2000:
+        raise ErrorEntrada(f"{_NOMBRES['alto_objetivo_mm']} debe estar entre 50 y 2000 mm (recibido {alto_obj:g}).")
     from .conjunto import CONJUNTOS
     if d.conjunto not in CONJUNTOS:
         raise ErrorEntrada(f"Conjunto '{d.conjunto}' desconocido. Opciones: {', '.join(CONJUNTOS)}.")
@@ -206,13 +220,16 @@ def validar(d: Diseno) -> tuple[Diseno, list[str]]:
     from .fuentes import obtener_fuente
     obtener_fuente(d.fuente)
     d = replace(d, letras_por_pieza=lpp, tension=tension, interlineado=interlineado, tira_led=tira, cable=cable, drenaje=bool(d.drenaje), dividir=bool(d.dividir),
-                separar_letras=bool(d.separar_letras), placa_agujero=agujero, **cambios)
+                separar_letras=bool(d.separar_letras), placa_agujero=agujero, ancho_objetivo_mm=ancho_obj,
+                alto_objetivo_mm=alto_obj, **cambios)
     if d.conjunto == "placa" and d.estructura in ("halo", "doble"):
         raise ErrorEntrada("La placa común no se combina con halo ni doble: van separados de la pared.")
     if d.barra > d.altura * 0.6:
         raise ErrorEntrada(f"La barra inferior ({d.barra:g} mm) no debe superar el 60 % de la altura.")
 
     p, avisos = d.profundidad, []
+    if aviso_objetivo:
+        avisos.append(aviso_objetivo)
     if d.estructura == "caja_luz" and d.conjunto != "individual":
         avisos.append("Caja de luz: la construcción del conjunto no se usa (todas las letras van en la cara de la caja).")
     if d.separar_letras and d.estructura != "caja_luz":
