@@ -73,3 +73,10 @@ def test_letrero_dos_lineas_no_corta_letras_reales():
             assert len(trozos_con_material) == 1
             trozo = trozos_con_material[0].huella.intersection(letra)
             assert trozo.area > letra.area - 1.0
+
+
+def test_medida_objetivo_requiere_los_dos_campos():
+    from letreros_motor.diseno import Diseno, validar
+    d, avisos = validar(Diseno(texto="HOLA", ancho_objetivo_mm=600.0))
+    assert d.ancho_objetivo_mm == 0.0 and d.alto_objetivo_mm == 0.0
+    assert any("ancho Y alto objetivo" in a for a in avisos)
