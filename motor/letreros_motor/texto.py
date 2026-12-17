@@ -33,7 +33,7 @@ class Letra:
     cortes: tuple = ()  # x de los cortes elegidos (letras unidas por piezas de N letras)
     partes: tuple = ()  # nombre de cada pieza resultante («ap», «er», «to»)
     salida: str = ""  # cable: "" = donde haya más sitio · "inicio" / "fin" · "no" = sin agujero
-    renglones: tuple = ()  # (y_min, y_max) por línea de texto, de arriba hacia abajo; () = sin info
+    renglones: tuple = ()  # (y_min, y_max, letras) por línea de texto, de arriba hacia abajo; () = sin info
 
     @property
     def codigo(self) -> str:

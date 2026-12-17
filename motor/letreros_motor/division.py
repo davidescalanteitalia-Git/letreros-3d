@@ -108,14 +108,27 @@ def _plan_1d_escalonado(forma, lim, macizo, holgura, puntos, renglones):
     construir las regiones. `puntos` = [(x, y)] de cable/separadores a evitar;
     cada renglón solo tiene en cuenta los puntos de SU propia línea (por y más
     cercano), para que un punto de una línea no estorbe el hueco de la otra.
-    Devuelve (cortes, regiones, hembras, avisos)."""
+    Los cortes de cada renglón se buscan con `_elegir_cortes_renglones`, que
+    los ata todos a la MISMA ventana en cada columna: así la pieza que sale
+    de unir las líneas en esa columna nunca mide más que `lim`, aunque cada
+    línea elija un x distinto para su propio hueco.
+    Devuelve (cortes, regiones, hembras, avisos, juntas) — `juntas` es una
+    lista de LineString, una por cada corte, con el borde escalonado real
+    (vertical en la x de cada renglón, con el salto horizontal en el límite
+    entre líneas)."""
     minx, _, maxx, _ = forma.bounds
     if maxx - minx <= lim:
         franja = box(minx - 60, forma.bounds[1] - 60, maxx + 60, forma.bounds[3] + 60)
-        return [], [franja], [franja], []
+        return [], [franja], [franja], [], []
 
     rengs = list(renglones)
     centros = [(y0 + y1) / 2 for y0, y1, _ in rengs]
+    # Límites de franja compartidos EXACTAMENTE entre renglones vecinos (en vez
+    # de calcular el margen por separado en cada uno, lo que dejaba un hueco de
+    # redondeo de punto flotante en el borde); el de arriba y el de abajo
+    # llegan hasta el borde real de la placa, no a un margen fijo de 60 mm que
+    # perdía en silencio lo que hubiera más allá (p. ej. con placa_margen > 60).
+    limites = [forma.bounds[3]] + [(rengs[i][0] + rengs[i + 1][1]) / 2 for i in range(len(rengs) - 1)] + [forma.bounds[1]]
 
     def evitar_de(i):
         seleccionados = []
@@ -125,10 +138,7 @@ def _plan_1d_escalonado(forma, lim, macizo, holgura, puntos, renglones):
         return seleccionados
 
     def franja_de(i):
-        y0, y1, _ = rengs[i]
-        margen_arriba = (rengs[i - 1][0] - y1) / 2 if i > 0 else 60.0
-        margen_abajo = (y0 - rengs[i + 1][1]) / 2 if i < len(rengs) - 1 else 60.0
-        caja = box(minx - 60, y0 - margen_abajo, maxx + 60, y1 + margen_arriba)
+        caja = box(minx - 60, limites[i + 1], maxx + 60, limites[i])
         return multipoligono(forma.intersection(caja))
 
     franjas_renglon = [franja_de(i) for i in range(len(rengs))]
@@ -138,24 +148,25 @@ def _plan_1d_escalonado(forma, lim, macizo, holgura, puntos, renglones):
     n = max(2, math.ceil((maxx - minx) / lim))
     cortes_por_renglon = None
     for _ in range(6):
-        intentos = [_elegir_cortes(letras, minx, maxx, lim, n, ev) for letras, ev in zip(letras_renglon, evitar_renglon)]
-        if all(c is not None for c in intentos):
-            cortes_por_renglon = intentos
+        intento = _elegir_cortes_renglones(letras_renglon, minx, maxx, lim, n, evitar_renglon)
+        if intento is not None:
+            cortes_por_renglon = intento
             break
         n += 1
 
     avisos = []
     if cortes_por_renglon is None:
+        # No se encontró una ventana común para tantas columnas: se reparte el
+        # ancho en partes iguales y se usa el MISMO corte en todas las líneas
+        # (sin escalonado en este tramo) — así la unión de cada columna mide
+        # exactamente ese ancho, nunca más que `lim`, aunque se pierda la
+        # ventaja de buscar el hueco de cada línea por separado.
         n -= 1
-        cortes_por_renglon = []
-        for letras, ev in zip(letras_renglon, evitar_renglon):
-            cortes = _elegir_cortes(letras, minx, maxx, lim, n, ev)
-            if cortes is None:
-                paso = (maxx - minx) / n
-                cortes = [round(minx + paso * k, 2) for k in range(1, n)]
-                avisos.append("Una línea del texto no tiene sitio para tantas piezas sin dejar "
-                              "astillas; se forzó el corte más parecido.")
-            cortes_por_renglon.append(cortes)
+        paso = (maxx - minx) / n
+        cortes_iguales = [round(minx + paso * k, 2) for k in range(1, n)]
+        cortes_por_renglon = [cortes_iguales for _ in rengs]
+        avisos.append("Una línea del texto no tiene sitio para tantas piezas sin dejar "
+                      "astillas; se forzó el mismo corte en todas las líneas.")
 
     columnas_por_renglon, hembras_por_renglon = [], []
     for fr, cortes in zip(franjas_renglon, cortes_por_renglon):
@@ -169,8 +180,23 @@ def _plan_1d_escalonado(forma, lim, macizo, holgura, puntos, renglones):
 
     regiones = [unary_union([columnas_por_renglon[i][k] for i in range(len(rengs))]) for k in range(n)]
     hembras = [unary_union([hembras_por_renglon[i][k] for i in range(len(rengs))]) for k in range(n)]
-    cortes_repr = max(cortes_por_renglon, key=len)
-    return cortes_repr, regiones, hembras, avisos
+    cortes_repr = sorted({x for cortes in cortes_por_renglon for x in cortes})
+    juntas = [_junta_escalonada([cortes[k] for cortes in cortes_por_renglon], limites) for k in range(n - 1)]
+    return cortes_repr, regiones, hembras, avisos, juntas
+
+
+def _junta_escalonada(xs: list[float], limites: list[float]) -> LineString:
+    """LineString del borde escalonado de una junta entre dos columnas: baja
+    en vertical por la x de cada renglón y salta en horizontal al límite
+    entre líneas, para que la placa de empalme siga el corte real de cada
+    línea en vez de una sola x global."""
+    m = len(xs)
+    puntos = [(xs[0], limites[0] + 1)]
+    for i in range(m):
+        puntos.append((xs[i], limites[i + 1] - (1 if i == m - 1 else 0)))
+        if i < m - 1:
+            puntos.append((xs[i + 1], limites[i + 1]))
+    return LineString(puntos)
 
 
 def _regiones(forma, cortes, macizo, holgura):
@@ -216,8 +242,11 @@ def corte_estrecho(forma: MultiPolygon, x0: float, x1: float, evitar=()) -> floa
 
 def planificar(forma: MultiPolygon, cama, macizo: bool, holgura: float, puntos, renglones: tuple = ()) -> Plan:
     """Plan de corte. `puntos` = [(x, y)] de cable/separadores que no deben cortarse
-    (por compatibilidad también acepta una lista de x). `renglones` = rangos (y0, y1)
-    de cada línea de texto; con más de uno, cada línea se corta por su cuenta."""
+    (por compatibilidad también acepta una lista de x). `renglones` = [(y0, y1, letras)]
+    de cada línea de texto (y0/y1 el rango en y, letras la unión de sus formas reales);
+    con más de uno Y la pieza cabiendo en una sola fila por ancho, cada línea se corta
+    por su cuenta (ver `_plan_1d_escalonado`). Si hace falta más de una fila (la pieza
+    no cabe ni por ancho ni por alto), esta mejora no se aplica — ver aviso más abajo."""
     puntos = [(p, None) if isinstance(p, (int, float)) else tuple(p) for p in puntos]
     evitar_x = [x for x, _ in puntos]
     evitar_y = [y for _, y in puntos if y is not None]
@@ -228,16 +257,23 @@ def planificar(forma: MultiPolygon, cama, macizo: bool, holgura: float, puntos, 
 
     if lim > 0:  # una sola fila: partes A, B, C…
         if len(renglones) > 1:
-            cortes, regiones, hembras, avisos = _plan_1d_escalonado(forma, lim, macizo, holgura, puntos, renglones)
+            cortes, regiones, hembras, avisos, segmentos = _plan_1d_escalonado(forma, lim, macizo, holgura, puntos, renglones)
+            nombres = list(string.ascii_uppercase[: len(regiones)])
+            juntas = [(nombres[k] + nombres[k + 1], seg) for k, seg in enumerate(segmentos)]
         else:
             cortes, regiones, hembras = _plan_1d(forma, lim, macizo, holgura, evitar_x)
             avisos = []
-        nombres = list(string.ascii_uppercase[: len(regiones)])
-        juntas = [(nombres[k] + nombres[k + 1], LineString([(x, miny - 1), (x, maxy + 1)])) for k, x in enumerate(cortes)]
+            nombres = list(string.ascii_uppercase[: len(regiones)])
+            juntas = [(nombres[k] + nombres[k + 1], LineString([(x, miny - 1), (x, maxy + 1)])) for k, x in enumerate(cortes)]
         return Plan(cortes, [multipoligono(r) for r in regiones], [multipoligono(h) for h in hembras], nombres,
                     [], juntas, avisos)
 
     # Varias filas: franjas horizontales de alto ≤ lado corto de la cama, y cada franja en vertical.
+    avisos_grid = []
+    if len(renglones) > 1:
+        avisos_grid.append("El letrero es demasiado alto para una sola fila en la cama: el corte "
+                           "escalonado por línea de texto no se aplica aquí (solo cubre el caso de "
+                           "una fila); puede que alguna letra quede partida entre piezas.")
     lim_alto = min(cx, cy) - MARGEN_CAMA - extra - 1.0
     lim_ancho = max(cx, cy) - MARGEN_CAMA - extra
     espejada = multipoligono(_espejo(forma))
@@ -280,7 +316,7 @@ def planificar(forma: MultiPolygon, cama, macizo: bool, holgura: float, puntos, 
     regiones, hembras, nombres = [regiones[i] for i in vivas], [hembras[i] for i in vivas], [nombres[i] for i in vivas]
     juntas = [(n, s) for n, s in juntas if s.intersection(forma).length > 1.0]
     todos_x = sorted({x for c in por_fila for x in c})
-    return Plan(todos_x, regiones, hembras, nombres, list(cortes_y), juntas)
+    return Plan(todos_x, regiones, hembras, nombres, list(cortes_y), juntas, avisos_grid)
 
 
 def _nombre_junta(regiones, nombres, p1, p2) -> str:
@@ -293,6 +329,23 @@ def _nombre_junta(regiones, nombres, p1, p2) -> str:
     return parte(p1) + parte(p2)
 
 
+def _mejor_x(forma, lo, hi, evitar_x):
+    """Mejor x en [lo, hi] para `forma` (coste = ancho total cruzado + penalización
+    por astilla/puntos a evitar). `lo <= hi` siempre produce un resultado: un
+    cruce vacío (x cae en un hueco real, p.ej. entre dos letras sueltas) vale 0,
+    el mejor coste posible, no queda fuera de la comparación."""
+    mejor, puntos = None, None
+    x = lo
+    while x <= hi + 1e-9:
+        longitudes = _cruces(forma, x)
+        p = sum(longitudes) + 60 * sum(1 for L in longitudes if L < ASTILLA)
+        p += sum(80 for e in evitar_x if abs(e - x) < EVITAR)
+        if puntos is None or p < puntos:
+            mejor, puntos = x, p
+        x += 1.0
+    return mejor
+
+
 def _elegir_cortes(forma, minx, maxx, lim, n, evitar_x):
     cortes, inicio = [], minx
     for k in range(1, n):
@@ -300,23 +353,37 @@ def _elegir_cortes(forma, minx, maxx, lim, n, evitar_x):
         hi = min(inicio + lim, maxx - 0.3 * lim)
         if lo > hi:
             return None
-        mejor, puntos = None, None
-        x = lo
-        while x <= hi + 1e-9:
-            # sin `if longitudes:`: un cruce vacío (x cae en un hueco real, p.ej.
-            # entre dos letras sueltas) debe valer 0, el mejor coste posible, no
-            # quedar fuera de la comparación.
-            longitudes = _cruces(forma, x)
-            p = sum(longitudes) + 60 * sum(1 for L in longitudes if L < ASTILLA)
-            p += sum(80 for e in evitar_x if abs(e - x) < EVITAR)
-            if puntos is None or p < puntos:
-                mejor, puntos = x, p
-            x += 1.0
+        mejor = _mejor_x(forma, lo, hi, evitar_x)
         cortes.append(round(mejor if mejor is not None else (lo + hi) / 2, 2))
         inicio = mejor if mejor is not None else (lo + hi) / 2
     if maxx - inicio > lim + 1e-6:
         return None
     return cortes
+
+
+def _elegir_cortes_renglones(formas, minx, maxx, lim, n, evitar_por_forma):
+    """Como `_elegir_cortes`, pero para varias formas (una por renglón) a la
+    vez: cada una elige su propio mejor x, pero todas dentro de LA MISMA
+    ventana en cada columna — así la pieza que resulta de unir todos los
+    renglones en esa columna nunca mide más de `lim` de ancho, aunque cada
+    renglón tenga su hueco en un x distinto (a diferencia de llamar a
+    `_elegir_cortes` por separado para cada una, donde esa garantía solo vale
+    DENTRO de cada renglón, no para la unión de todos). Devuelve una lista de
+    listas de cortes (una por forma) o None si no es geométricamente posible."""
+    cortes_por_forma = [[] for _ in formas]
+    inicio = minx
+    for k in range(1, n):
+        lo = max(inicio + 0.3 * lim, maxx - (n - k) * lim)
+        hi = min(inicio + lim, maxx - 0.3 * lim)
+        if lo > hi:
+            return None
+        for forma, evitar_x, cortes in zip(formas, evitar_por_forma, cortes_por_forma):
+            mejor = _mejor_x(forma, lo, hi, evitar_x)
+            cortes.append(round(mejor if mejor is not None else (lo + hi) / 2, 2))
+        inicio = lo
+    if maxx - inicio > lim + 1e-6:
+        return None
+    return cortes_por_forma
 
 
 def _colas(forma: MultiPolygon, x: float) -> Polygon:
