@@ -2,7 +2,7 @@
 
 Aplicación propia para diseño y futura fabricación de letreros corpóreos impresos en 3D.
 
-## Estado actual (v0.9)
+## Estado actual (v0.11)
 **Web + motor en un solo contenedor.** `letreros.d4digitalstudio.it` sirve el editor (`index.html`) y la API del motor (`servidor/app.py`, FastAPI):
 - Diseñar: texto, fuente, medidas, estructura; guardar/abrir proyecto JSON; boceto SVG.
 - **Fabricar STL**: comprobar el diseño (medidas reales, peso PETG, metros de LED, avisos por letra), **visor 3D de la geometría real** (vista explotada, corte, luz encendida), descargar todas las piezas en ZIP (STL por pieza + `LEEME.txt` con montaje + `ficha.json`) y la probeta de holguras.
@@ -20,6 +20,8 @@ Aplicación propia para diseño y futura fabricación de letreros corpóreos imp
 - **Fijaciones**: torretas para inserto roscado M4, agujeros pasantes avellanados o colgadores, marcados en la plantilla de taladro.
 - **Placa: borde ondulado** (v0.9): además de rectangular y silueta, la placa común admite un contorno festoneado en lóbulos regulares (amplitud y periodo ajustables), siempre abultando hacia fuera sin tocar las letras.
 - **Caja de luz: separar letras** (v0.9): tabiques internos entre letras contiguas (y entre líneas de texto) para que cada una tenga su propio compartimento de tira LED y no haya fuga de luz entre caracteres; avisa si dos letras están demasiado juntas para el tabique.
+- **Corte escalonado** (v0.11): en un letrero de varias líneas (placa común o caja de luz), cada renglón de texto busca su propio corte en su hueco real entre letras, en vez de una sola x global para toda la altura; si una línea no tiene sitio para tantas piezas sin dejar astillas, avisa en vez de partir una letra.
+- **Medida exterior objetivo** (v0.11): en lugar de fijar la altura de letra a mano, se puede pedir el ancho y el alto exteriores que debe medir la placa/caja (hay que poner los dos, o ninguno) y el motor calcula solo la altura y el margen; avisa si el objetivo pedido es menor que el texto sin margen.
 
 El motor también se usa sin web desde PowerShell: ver `motor/README.md`.
 
